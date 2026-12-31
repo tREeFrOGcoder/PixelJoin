@@ -11,27 +11,40 @@ struct TemplateGallery: View {
     @ObservedObject var model: Workspace
     @Environment(\.dismiss) private var dismiss
 
-    @State private var showFeatured: Bool
+    private enum Section: String, CaseIterable {
+        case posters = "设计款", featured = "多张主图", classics = "经典模板"
+        var hint: String {
+            switch self {
+            case .posters: "默认居中裁切。选好后可换画幅、关闭文字，或切换为整图。"
+            case .featured: "前两三张优先放大。选好模板后，长按照片换位。"
+            case .classics: "主次与画报突出第一张，胶片和相纸保留装饰框。"
+            }
+        }
+    }
+    @State private var section: Section
     init(model: Workspace) {
         self.model = model
         let mode = model.options.arrangement
-        _showFeatured = State(initialValue: !mode.creative || Arrangement.featured.contains(mode))
+        _section = State(initialValue: !mode.creative || mode.isPoster ? .posters :
+                            Arrangement.featured.contains(mode) ? .featured : .classics)
     }
 
     private var choices: [Arrangement] {
-        showFeatured ? Arrangement.featured : [.focus, .cover, .offset, .film, .print, .grid]
+        switch section {
+        case .posters: Arrangement.posters
+        case .featured: Arrangement.featured
+        case .classics: [.focus, .cover, .offset, .film, .print, .grid]
+        }
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    Picker("模板分类", selection: $showFeatured) {
-                        Text("多张主图").tag(true)
-                        Text("经典模板").tag(false)
+                    Picker("模板分类", selection: $section) {
+                        ForEach(Section.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }.pickerStyle(.segmented)
-                    Text(showFeatured ? "前两三张优先放大。选好模板后，长按照片换位。"
-                                      : "主次与画报突出第一张，胶片和相纸保留装饰框。")
+                    Text(section.hint)
                         .font(.footnote).foregroundStyle(.secondary)
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                         ForEach(choices, id: \.self) { arrangement in
@@ -62,7 +75,7 @@ struct TemplateGallery: View {
             } label: {
                 VStack(spacing: 10) {
                     Composition(photos: model.photos, plan: layout, paper: options.background)
-                        .aspectRatio(1.20, contentMode: .fit).padding(6)
+                        .aspectRatio(arrangement.isPoster ? 0.80 : 1.20, contentMode: .fit).padding(arrangement.isPoster ? 1 : 6)
                     HStack {
                         Text(arrangement.rawValue).font(.subheadline.weight(.semibold))
                         Spacer()

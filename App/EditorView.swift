@@ -44,7 +44,7 @@ struct EditorView: View {
             Divider().frame(height: 18)
             Button { templates = true } label: {
                 Label(mode.creative ? mode.rawValue : "模板", systemImage: "square.grid.3x2.fill")
-                    .fontWeight(.semibold).frame(minWidth: 84, minHeight: 36)
+                    .fontWeight(.semibold).frame(minWidth: mode.isPoster ? 113 : 84, minHeight: 36)
                     .background(mode.creative ? Color.pine.opacity(0.15) : .clear, in: .rect(cornerRadius: 10))
             }.accessibilityIdentifier("templates")
         }
@@ -89,21 +89,25 @@ struct EditorView: View {
                                     in: 2...max(2, min(8, model.photos.count)))
                                 .disabled(model.photos.count <= 2)
                         }
-                        SpacingControls(options: $model.options)
+                        if mode.isPoster {
+                            PosterControls(options: $model.options)
+                        } else {
+                            SpacingControls(options: $model.options)
+                        }
                         HStack {
                             Menu {
                                 Picker("底色", selection: $model.options.paper) {
                                     ForEach(Paper.allCases, id: \.self) { value in
-                                        Text(value == .clear && model.options.encoding.jpeg ? "透明（JPEG 为白底）" : value.rawValue).tag(value)
+                                        Text(value == .clear && model.options.encoding.lossy ? "透明（压缩后为白底）" : value.rawValue).tag(value)
                                     }
                                 }
                             } label: {
-                                Label(model.options.background.rawValue, systemImage: "circle.lefthalf.filled")
+                                Label(mode.isPoster && model.options.paper == .auto ? "主题底色" : model.options.background.rawValue, systemImage: "circle.lefthalf.filled")
                             }
                             Spacer()
                             if mode.creative || (model.options.aligned && mode != .grid) {
                                 Text(mode == .film || mode == .print ? "间距按装饰框边缘计算" :
-                                     mode.creative ? "创意模板" : "等比缩放")
+                                     mode.isPoster ? "自带装帧 · 可另加外框" : mode.creative ? "创意模板" : "等比缩放")
                                     .font(.caption).foregroundStyle(.secondary)
                             } else {
                                 Menu {
@@ -122,10 +126,10 @@ struct EditorView: View {
                         Text("超出当前输出上限，请减少张数、缩小间距或调整布局。").font(.footnote).foregroundStyle(.orange)
                     }
                     if plan.limited {
-                        Text(model.options.encoding.jpeg ? "已按导出设置缩小，请确认上方尺寸。" : "已按安全上限等比调整，请确认上方的输出尺寸。").font(.footnote).foregroundStyle(.orange)
+                        Text(model.options.encoding.lossy ? "已按导出设置缩小，请确认上方尺寸。" : "已按安全上限等比调整，请确认上方的输出尺寸。").font(.footnote).foregroundStyle(.orange)
                     }
                     Button(action: model.export) {
-                        Label(model.options.encoding.jpeg ? "导出 JPEG · \(model.options.encoding.quality)%" :
+                        Label(model.options.encoding.lossy ? "导出 \(model.options.encoding.name) · \(model.options.encoding.quality)%" :
                               model.options.aligned ? "导出高清 PNG" : "导出原尺寸 PNG", systemImage: "square.and.arrow.up")
                     }.buttonStyle(MainButton()).disabled(!plan.fits).opacity(plan.fits ? 1 : 0.45)
                     .accessibilityIdentifier("export")
@@ -205,6 +209,18 @@ struct Composition: View {
                     }
                 }
                 context.fill(checks, with: .color(.black.opacity(0.09)))
+            }
+            if let poster = plan.poster {
+                guard photos.count >= poster.slots.count else { return }
+                context.withCGContext { c in
+                    c.translateBy(x: box.minX, y: box.minY)
+                    c.scaleBy(x: factor, y: factor)
+                    try? poster.paint(in: c, size: plan.size) { index in
+                        guard let frame = photos[index].thumbnail.cgImage else { throw JoinError.unreadable }
+                        return (frame, photos[index].source.size, .identity)
+                    }
+                }
+                return
             }
             for mark in plan.marks {
                 let rect = CGRect(x: box.minX + CGFloat(mark.x) * factor, y: box.minY + CGFloat(mark.y) * factor,

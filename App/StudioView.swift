@@ -47,7 +47,7 @@ struct StudioView: View {
         }
         .sheet(isPresented: $model.showingSettings) { SettingsView(model: model) }
         .sheet(isPresented: $sorting) { OrderView(model: model) }
-        .sheet(item: $model.result, onDismiss: model.discardResult) { result in OutputView(file: result) }
+        .sheet(item: $model.result, onDismiss: model.discardResult) { result in OutputView(model: model, first: result) }
         .fullScreenCover(isPresented: $fullScreen) {
             if let plan = model.plan {
                 InspectView(model: model, plan: plan)
@@ -189,15 +189,18 @@ struct AboutView: View {
                     Text("默认高清对齐。竖拼以最宽的一张为准，横拼以最高的一张为准，网格统一格子。照片保持比例，整张放入。小图放大不会产生额外细节，过大时会提示已调整尺寸。")
                 }
                 Section("按需切换") {
-                    Text("原尺寸 PNG 保留每张图的像素尺寸，不一致时用留白对齐。创意模板会自动缩放，排在前面的照片优先作主图。JPEG 设置可能进一步缩小画布。")
+                    Text("原尺寸 PNG 保留每张图的像素尺寸，不一致时用留白对齐。创意模板会自动缩放，排在前面的照片优先作主图。HEIC 和 JPEG 设置可能进一步缩小画布。")
                 }
-                Section("PNG 与色彩") {
-                    Text("导出重新读取所选文件，可选择无损 PNG 或有损 JPEG。输出为 8 位 SDR，含 Display P3 照片时使用 P3，否则使用 sRGB。混合色域、半透明像素或高位深转换可能引起色值变化。")
-                    Text("处理系统交付的静态画面。原始 RAW 数据、实况动态部分、HDR 增益图和拍摄位置等元数据不会写入拼图。")
+                Section("设计款") {
+                    Text("设计款的画幅和装帧独立于常规模板的内间距。外框只在画幅外另外增加。默认居中裁切，选择整图会取消异形裁切和旋转。文字可关闭。")
+                }
+                Section("压缩与色彩") {
+                    Text("导出重新读取所选文件，可选择无损 PNG 或有损 HEIC、JPEG。导出后点击格式对比实测大小，点图检查原像素。输出为 8 位 SDR，含 Display P3 照片时使用 P3，否则使用 sRGB。混合色域、半透明像素或高位深转换可能引起色值变化。")
+                    Text("处理系统交付的静态画面。DNG 和受支持的 RAW 用系统 RAW 解码器显影，可能与相机预览或「照片」里的编辑效果不同。原始 RAW 数据、实况动态部分、HDR 增益图和拍摄位置等元数据不会写入拼图。")
                 }
                 Section("本机处理") {
                     Text("仅保存到相册时请求添加权限。临时副本在移除图片、清空拼图或下次启动时清理。系统选择器可能下载你选中的 iCloud 原图。")
-                    Text("每次最多 30 张，单张上限 6,400 万像素，PNG 画布上限 2.56 亿像素，JPEG 上限 4,800 万像素。大图需要额外临时空间。请在前台完成导出，超长图建议存到「文件」。")
+                    Text("每次最多 30 张，单张上限 6,400 万像素，PNG 画布上限 2.56 亿像素，JPEG、HEIC 上限 4,800 万像素，设计款上限 3,600 万像素。大图需要额外临时空间。请在前台完成导出，超长图建议存到「文件」。")
                 }
             }
             .navigationTitle("关于原像拼图").navigationBarTitleDisplayMode(.inline)

@@ -28,6 +28,10 @@ struct SettingsView: View {
                         ForEach(QualityPreset.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }.pickerStyle(.segmented)
                     if encoding.preset == .custom {
+                        Picker("压缩格式", selection: Binding(get: { encoding.customCodec ?? .jpeg },
+                                                          set: { draft.defaults.encoding.customCodec = $0 })) {
+                            ForEach(PhotoCodec.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        }
                         HStack {
                             Text("质量")
                             Slider(value: Binding(get: { Double(encoding.customQuality) },
@@ -49,9 +53,9 @@ struct SettingsView: View {
                         }
                     }
                 } header: { Text("导出画质") } footer: {
-                    Text(encoding.jpeg
-                         ? "JPEG 有损压缩，透明区域变为白色。最多 4,800 万像素。仅超出上限时缩小，具体文件大小以生成结果为准。"
-                         : "保留拼图细节和透明度，文件较大。若想节省空间，可选均衡或小文件。")
+                    Text(encoding.lossy
+                         ? "精细使用 HEIC，均衡和小文件使用 JPEG。百分比是编码质量设置。二者均有损，透明区转白，最多 4,800 万像素。导出后可对比文件体积和 100% 细节。"
+                         : "PNG 无损编码并保留透明度。照片较多时，可试精细 HEIC。导出后可从原图重新生成不同格式做对比。")
                 }
                 Section {
                     Toggle("拖动吸附", isOn: $draft.snap)
@@ -71,7 +75,11 @@ struct SettingsView: View {
                     Picker("默认底色", selection: $draft.defaults.paper) {
                         ForEach(Paper.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
-                    SpacingControls(options: $draft.defaults)
+                    if draft.defaults.arrangement.isPoster {
+                        PosterControls(options: $draft.defaults)
+                    } else {
+                        SpacingControls(options: $draft.defaults)
+                    }
                     if !model.photos.isEmpty {
                         Button("保存当前排版为默认值") {
                             let saved = encoding

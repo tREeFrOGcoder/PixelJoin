@@ -18,6 +18,8 @@ final class PixelJoinUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["800 × 2448 px"].waitForExistence(timeout: 3))
         app.buttons["网格"].tap()
         app.buttons["templates"].tap()
+        XCTAssertTrue(app.buttons["choice-杂志封面"].waitForExistence(timeout: 5))
+        app.segmentedControls.buttons["多张主图"].tap()
         let wings = app.buttons["choice-双翼"]
         XCTAssertTrue(wings.waitForExistence(timeout: 5))
         wings.tap()

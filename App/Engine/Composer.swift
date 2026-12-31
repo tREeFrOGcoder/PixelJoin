@@ -2,10 +2,22 @@ import CoreGraphics
 import Foundation
 
 enum Composer {
+    static func unpremultiply(_ p: UnsafeMutablePointer<UInt8>, count: Int) {
+        for i in stride(from: 0, to: count, by: 4) {
+            let alpha = Int(p[i + 3])
+            if alpha > 0, alpha < 255 {
+                for j in i..<(i + 3) {
+                    p[j] = UInt8(clamping: (Int(p[j]) * 255 + alpha / 2) / alpha)
+                }
+            }
+        }
+    }
+
+
     static func export(_ sources: [Source], options: Options, to destination: URL,
                        progress: (Double) -> Void = { _ in }) throws {
         var options = options
-        if ["jpg", "jpeg"].contains(destination.pathExtension.lowercased()), !options.encoding.jpeg {
+        if ["jpg", "jpeg"].contains(destination.pathExtension.lowercased()), !options.encoding.lossy {
             options.encoding.preset = .balanced
         }
         let plan = try CanvasPlan(sources.map(\.size), options)
@@ -18,9 +30,16 @@ enum Composer {
         try fm.createDirectory(at: scratch, withIntermediateDirectories: false)
         defer { try? fm.removeItem(at: scratch) }
         let partial = scratch.appendingPathComponent("composition." + options.encoding.suffix)
+        if let poster = plan.poster {
+            try poster.export(sources, size: plan.size, options: options, space: space, to: partial, progress: progress)
+            try Task.checkCancellation()
+            try fm.moveItem(at: partial, to: destination)
+            progress(1)
+            return
+        }
         let writer: any ScanlineWriter
-        if options.encoding.jpeg {
-            writer = try JPEGWriter(url: partial, size: plan.size, space: space, quality: options.encoding.quality)
+        if options.encoding.lossy {
+            writer = try PhotoWriter(url: partial, size: plan.size, space: space, encoding: options.encoding)
         } else {
             writer = try PNGWriter(url: partial, size: plan.size, profile: space)
         }
@@ -129,23 +148,12 @@ private final class Raster {
             let n = stride * height
             try withExtendedLifetime(context) {
                 if paper == .clear, ![.none, .noneSkipFirst, .noneSkipLast].contains(image.alphaInfo) {
-                    Self.unpremultiply(address.assumingMemoryBound(to: UInt8.self), count: n)
+                    Composer.unpremultiply(address.assumingMemoryBound(to: UInt8.self), count: n)
                 }
                 try Data(bytesNoCopy: address, count: n, deallocator: .none).write(to: path)
             }
         }
         handle = try FileHandle(forReadingFrom: path)
-    }
-
-    private static func unpremultiply(_ p: UnsafeMutablePointer<UInt8>, count: Int) {
-        for i in stride(from: 0, to: count, by: 4) {
-            let alpha = Int(p[i + 3])
-            if alpha > 0, alpha < 255 {
-                for j in i..<(i + 3) {
-                    p[j] = UInt8(clamping: (Int(p[j]) * 255 + alpha / 2) / alpha)
-                }
-            }
-        }
     }
 
     deinit {

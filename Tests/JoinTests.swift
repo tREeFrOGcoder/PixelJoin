@@ -188,7 +188,8 @@ extension JoinTests {
                     XCTAssertGreaterThanOrEqual(min(tile.x, tile.y), 0)
                     XCTAssertLessThanOrEqual(tile.x + tile.size.width, plan.size.width)
                     XCTAssertLessThanOrEqual(tile.y + tile.size.height, plan.size.height)
-                    for other in plan.tiles where other.index < tile.index {
+                    // Angled and layered designs can have overlapping bounding boxes.
+                    for other in plan.tiles where other.index < tile.index && !arrangement.isPoster {
                         let separated = tile.x >= other.x + other.size.width || other.x >= tile.x + tile.size.width
                             || tile.y >= other.y + other.size.height || other.y >= tile.y + tile.size.height
                         XCTAssertTrue(separated, "\(arrangement) with \(n) images")
@@ -263,7 +264,7 @@ extension JoinTests {
             sizes[mode] = bytes
             XCTAssertEqual(source.size, mode == .custom ? Pixels(width: 1024, height: 128) : Pixels(width: width, height: 256))
             let type = CGImageSourceGetType(try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil)))
-            XCTAssertEqual(type as String?, mode == .original ? UTType.png.identifier : UTType.jpeg.identifier)
+            XCTAssertEqual(type as String?, mode == .original ? UTType.png.identifier : mode == .fine ? UTType.heic.identifier : UTType.jpeg.identifier)
             let decoded = try read(url)
             XCTAssertLessThan(decoded[0], 85, "JPEG rows should not be flipped")
         }

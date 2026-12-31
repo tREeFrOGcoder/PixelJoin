@@ -13,7 +13,10 @@ private enum Scratch {
 
     static func copy(_ file: URL) throws -> URL {
         try prepare()
-        let destination = root.appendingPathComponent(UUID().uuidString)
+        var destination = root.appendingPathComponent(UUID().uuidString)
+        if UTType(filenameExtension: file.pathExtension)?.conforms(to: .rawImage) == true {
+            destination.appendPathExtension(file.pathExtension)
+        }
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey]
         let properties = try file.resourceValues(forKeys: keys)
         guard properties.isRegularFile == true, properties.isSymbolicLink != true else { throw JoinError.unreadable }
@@ -59,7 +62,11 @@ struct ResultFile: Identifiable {
     let url: URL
     let size: Pixels
     let bytes: Int64
-    let format: String
+    let encoding: Encoding
+    let limited: Bool
+    let p3: Bool
+    var format: String { encoding.name }
+    var weight: String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
 }
 
 struct Preferences: Codable, Equatable {
@@ -80,7 +87,8 @@ final class Workspace: ObservableObject {
     @Published var message: String?
     @Published var result: ResultFile?
     private var job: Task<Void, Never>?
-    private var lastOutput: URL?
+    @Published private(set) var variants: [ResultFile] = []
+    @Published var comparisonError: String?
 
     init() {
         if let data = try? Data(contentsOf: Preferences.file),
@@ -193,15 +201,29 @@ final class Workspace: ObservableObject {
     }
 
     func discardResult() {
-        if let lastOutput { try? FileManager.default.removeItem(at: lastOutput) }
-        lastOutput = nil
+        for file in variants { try? FileManager.default.removeItem(at: file.url) }
+        variants.removeAll()
+        comparisonError = nil
     }
 
-    func export() {
-        guard let plan, busy == nil else { return }
-        guard plan.fits else { message = JoinError.oversizedOutput.localizedDescription; return }
+    func export() { generate(options.encoding) }
+
+    func generate(_ encoding: Encoding) {
+        guard busy == nil, !variants.contains(where: { $0.format == encoding.name }) else { return }
+        var layout = options
+        layout.encoding = encoding
+        let settings = layout
         let inputs = photos.map(\.source)
-        let settings = options
+        let comparing = result != nil
+        comparisonError = nil
+        func report(_ error: JoinError) {
+            if comparing { comparisonError = error.localizedDescription }
+            else { message = error.localizedDescription }
+        }
+        guard let plan = try? CanvasPlan(inputs.map(\.size), settings), plan.fits else {
+            report(.oversizedOutput)
+            return
+        }
         let url = Scratch.root.appendingPathComponent("PixelJoin-\(UUID().uuidString.prefix(8)).\(settings.encoding.suffix)")
         busy = "正在生成 \(settings.encoding.name)"
         job = Task {
@@ -221,12 +243,14 @@ final class Workspace: ObservableObject {
                     worker.cancel()
                 }
                 try Task.checkCancellation()
-                lastOutput = url
-                result = ResultFile(url: url, size: plan.size, bytes: Int64(bytes), format: settings.encoding.name)
+                let file = ResultFile(url: url, size: plan.size, bytes: Int64(bytes), encoding: encoding,
+                                      limited: plan.limited, p3: inputs.contains(where: \.isP3))
+                variants.append(file)
+                if !comparing { result = file }
             } catch {
                 try? FileManager.default.removeItem(at: url)
                 if !Task.isCancelled {
-                    message = (error as? JoinError)?.localizedDescription ?? JoinError.write.localizedDescription
+                    report(error as? JoinError ?? .write)
                 }
             }
         }

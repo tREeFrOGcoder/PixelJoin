@@ -1,10 +1,12 @@
 import Foundation
 
 enum JoinError: LocalizedError {
-    case unreadable, oversizedInput, oversizedOutput, write, access, count
+    case raw, heic, unreadable, oversizedInput, oversizedOutput, write, access, count
 
     var errorDescription: String? {
         switch self {
+        case .raw: "系统无法完整解码此 RAW。请先用相机或修图软件导出高质量 JPEG 或 PNG 后重试。"
+        case .heic: "当前设备无法生成此尺寸的 HEIC。可改选 JPEG、PNG 或减小最长边。"
         case .unreadable: "无法解码这张图片。请确认原图可用，或从「文件」导入静态图片。"
         case .oversizedInput: "单张图片最大支持 6,400 万像素，边长不超过 65,535 像素。"
         case .oversizedOutput: "画布超出 2.56 亿像素或单边 131,072 像素。请减少张数或调整布局。"
@@ -35,6 +37,11 @@ enum Arrangement: String, CaseIterable, Codable, Sendable {
     case wings = "双翼", spread = "双封", triple = "三联", diagonal = "对角"
     case steps = "阶梯", wall = "拼墙"
 
+    case editorial = "杂志封面", instant = "蓝调手账", postage = "海岛邮局", cinema = "宽银幕"
+    case orbit = "星轨", arch = "日光拱廊", slash = "斜切", garden = "剪纸花园"
+
+    static let posters: [Self] = [.editorial, .instant, .postage, .cinema, .orbit, .arch, .slash, .garden]
+    var isPoster: Bool { Self.posters.contains(self) }
     static let featured: [Self] = [.wings, .spread, .triple, .diagonal, .steps, .wall]
     static let basic: [Self] = [.down, .across, .grid]
     var creative: Bool { !Self.basic.contains(self) }
@@ -71,6 +78,9 @@ struct Options: Equatable, Codable, Sendable {
     var paper = Paper.auto
     var sizing = Sizing.aligned
     var encoding = Encoding()
+    var ratio: PosterRatio?
+    var wholePhotos: Bool?
+    var lettering: Bool?
     var spacing: Int { min(256, max(0, gap)) }
     var margin: Int { linked ? spacing : min(256, max(0, outer)) }
 
@@ -85,7 +95,7 @@ struct Options: Equatable, Codable, Sendable {
     }
     var aligned: Bool { sizing == .aligned || arrangement.creative }
     var background: Paper {
-        encoding.jpeg && chosenPaper == .clear ? .white : chosenPaper
+        encoding.lossy && chosenPaper == .clear ? .white : chosenPaper
     }
     var chosenPaper: Paper {
         if paper != .auto { return paper }
@@ -119,11 +129,12 @@ struct CanvasPlan: Sendable {
     let size: Pixels
     let bands: [Band]
     let marks: [Mark]
+    var poster: Poster?
     var limited = false
     var encoding = Encoding()
     var tiles: [Tile] { bands.flatMap(\.tiles) }
     var fits: Bool {
-        size.width <= encoding.maxEdge && size.height <= encoding.maxEdge && size.width * size.height <= encoding.maxPixels
+        size.width <= encoding.maxEdge && size.height <= encoding.maxEdge && size.width * size.height <= (poster == nil ? encoding.maxPixels : min(36_000_000, encoding.maxPixels))
             && bands.allSatisfy { band in band.tiles.allSatisfy {
                 $0.size.width <= 65_535 && $0.size.height <= 65_535 &&
                 $0.size.width * $0.size.height <= 64_000_000
@@ -144,6 +155,9 @@ struct CanvasPlan: Sendable {
             let factor = Double(side) / Double(reference)
             let width = max(1, Int((Double(w) * factor).rounded()))
             let height = max(1, Int((Double(h) * factor).rounded()))
+            if options.arrangement.isPoster {
+                return Poster.plan(options, count: sizes.count, side: side)
+            }
             if Arrangement.featured.contains(options.arrangement) {
                 return Self.featured(sizes, options, width: width)
             }
@@ -167,8 +181,8 @@ struct CanvasPlan: Sendable {
             return Self.regular(scaled, options, cell: Pixels(width: width, height: height))
         }
         var best = layout(reference)
-        // A JPEG preset can cap the final long edge. Original-size PNG always stays 1:1.
-        if (options.aligned || options.encoding.jpeg) && !best.fits {
+        // A lossy preset can cap the final long edge. Original-size PNG always stays 1:1.
+        if (options.aligned || options.encoding.lossy) && !best.fits {
             var low = 1, high = reference - 1
             while low <= high {
                 let middle = (high + low) / 2

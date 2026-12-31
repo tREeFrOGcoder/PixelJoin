@@ -2,29 +2,86 @@ import Photos
 import SwiftUI
 
 struct OutputView: View {
-    let file: ResultFile
+    @ObservedObject var model: Workspace
+    let first: ResultFile
     @Environment(\.dismiss) private var dismiss
+    @State private var current: ResultFile?
     @State private var writing = false
-    @State private var saved = false
+    @State private var album = Set<UUID>()
+    @State private var folder = Set<UUID>()
     @State private var pickingFolder = false
-    @State private var savedFile = false
     @State private var problem: String?
+    private var file: ResultFile { current ?? first }
+    private var saved: Bool { album.contains(file.id) }
+    private var savedFile: Bool { folder.contains(file.id) }
+    private var blocked: Bool { writing || model.busy != nil }
+    private var choices: [Encoding] {
+        [Encoding(), Encoding(preset: .fine), Encoding(preset: .custom, customQuality: 95, customEdge: 16384)]
+    }
+    private var comparison: String {
+        let reference = model.variants.first { $0.format == "PNG" } ?? first
+        guard reference.id != file.id, reference.bytes > 0 else {
+            return "点选其他格式，从原图生成并对比大小"
+        }
+        let delta = Int((100 * (1 - Double(file.bytes)/Double(reference.bytes))).rounded())
+        let change = delta == 0 ? "体积相近" : "\(delta > 0 ? "小" : "大") \(abs(delta))%"
+        return "比 \(reference.format) \(change)  ·  \(file.size == reference.size ? "像素尺寸相同" : "像素尺寸不同")"
+    }
+
+    private var formats: some View {
+        HStack(spacing: 8) {
+            ForEach(choices, id: \.name) { encoding in
+                let variant = model.variants.first { $0.format == encoding.name }
+                let active = file.format == encoding.name
+                let quality = variant?.encoding.quality ?? encoding.quality
+                Button {
+                    problem = nil
+                    model.comparisonError = nil
+                    if let variant { current = variant }
+                    else { model.generate(encoding) }
+                } label: {
+                    VStack(spacing: 6) {
+                        Text(encoding.lossy ? "\(encoding.name) \(quality)" : "PNG 无损")
+                            .font(.subheadline.bold())
+                        Text(variant?.weight ?? "点击生成").font(.caption.monospacedDigit())
+                    }
+                    .lineLimit(1).minimumScaleFactor(0.75)
+                    .foregroundStyle(active ? .white : Color.primary)
+                    .frame(maxWidth: .infinity, minHeight: 60)
+                    .background(active ? Color(red: 0.015, green: 0.36, blue: 0.32) : Color.gray.opacity(0.1), in: .rect(cornerRadius: 12))
+                }.buttonStyle(.plain).accessibilityIdentifier("variant-\(encoding.name)")
+            }
+        }.disabled(blocked)
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 22) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 48)).foregroundStyle(Color.pine)
-                    VStack(spacing: 7) {
+                VStack(spacing: 13) {
+                    VStack(spacing: 5) {
                         Text("\(file.format) 已生成").font(.title2.bold())
-                        Text("\(file.size.label) px  ·  \(ByteCountFormatter.string(fromByteCount: file.bytes, countStyle: .file))")
-                            .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
+                        Text("\(file.size.label) px  ·  \(file.weight)")
+                            .font(.headline.monospacedDigit()).foregroundStyle(Color.pine)
+                        let setting = file.encoding.lossy ? "质量 \(file.encoding.quality)%" : "无损编码"
+                        Text("\(setting)  ·  \(model.profile)  ·  \(file.limited ? "已按上限缩小" : "未额外缩图")")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    ExportDetail(file: file)
+                    formats
+                    if let busy = model.busy {
+                        HStack {
+                            ProgressView(busy, value: model.progress).font(.caption)
+                            Button("取消", action: model.cancel)
+                        }
+                    } else if let error = model.comparisonError {
+                        Text(error).font(.footnote).foregroundStyle(.orange)
+                    } else {
+                        Text(comparison).font(.footnote).foregroundStyle(.secondary)
                     }
                     Button(action: save) {
                         Label(writing ? "正在保存…" : saved ? "已存入相册" : "保存到相册",
                               systemImage: saved ? "checkmark" : "photo.badge.plus")
-                    }.buttonStyle(MainButton()).disabled(writing || saved)
+                    }.buttonStyle(MainButton()).disabled(blocked || saved)
                     HStack(spacing: 16) {
                         Button { pickingFolder = true } label: {
                             Label(savedFile ? "已存到文件" : "存到文件", systemImage: "folder")
@@ -34,7 +91,7 @@ struct OutputView: View {
                             Label("分享", systemImage: "square.and.arrow.up")
                                 .frame(maxWidth: .infinity, minHeight: 40)
                         }
-                    }.font(.headline).buttonStyle(.bordered).disabled(writing)
+                    }.font(.headline).buttonStyle(.bordered).disabled(blocked)
                     if let problem {
                         Text(problem).font(.footnote).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                     } else if !saved && !savedFile {
@@ -45,22 +102,25 @@ struct OutputView: View {
             }
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }.disabled(writing)
+                    Button("完成") { dismiss() }.disabled(blocked)
                 }
             }
         }
-        .interactiveDismissDisabled(writing)
-        .presentationDetents([.height(460), .large])
+        .interactiveDismissDisabled(blocked)
+        .onChange(of: model.variants.count) { before, after in
+            if after > before { current = model.variants.last }
+        }
+        .presentationDetents([.large])
         .sheet(isPresented: $pickingFolder) {
             SaveToFiles(url: file.url) { success in
-                if success { savedFile = true }
+                if success { folder.insert(file.id) }
                 pickingFolder = false
             }.ignoresSafeArea()
         }
     }
 
     private func save() {
-        guard !writing && !saved else { return }
+        guard !blocked && !saved else { return }
         writing = true
         problem = nil
         Task {
@@ -76,7 +136,7 @@ struct OutputView: View {
                     let request = PHAssetCreationRequest.forAsset()
                     request.addResource(with: .photo, fileURL: url, options: nil)
                 }
-                saved = true
+                album.insert(file.id)
             } catch {
                 problem = "相册未能保存此图片。超长图片可能不受相册支持，请尝试「存到文件」。"
             }

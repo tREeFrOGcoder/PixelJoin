@@ -66,13 +66,23 @@ struct InteractiveCanvas: View {
 
     @ViewBuilder private func highlight(_ drag: Drag, fit: CanvasFit, viewport: CGSize) -> some View {
         ZStack {
-            if let source = fit.frame(for: drag.source) {
+            if model.options.arrangement.isPoster {
+                if let shape = fit.outline(for: drag.source) {
+                    Path(shape).fill(.black.opacity(0.35))
+                    Path(shape).stroke(.white, style: StrokeStyle(lineWidth: 2, dash: [5,4]))
+                }
+                if let target = drag.target, let shape = fit.outline(for: target) {
+                    Path(shape).fill(.mint.opacity(0.24))
+                    Path(shape).stroke(.white, lineWidth: 5)
+                    Path(shape).stroke(.teal, lineWidth: 3)
+                }
+            } else if let source = fit.frame(for: drag.source) {
                 Rectangle().fill(.black.opacity(0.36))
                     .overlay { Rectangle().strokeBorder(.white, style: StrokeStyle(lineWidth: 2, dash: [5, 4])) }
                     .frame(width: source.width, height: source.height)
                     .position(x: source.midX, y: source.midY)
             }
-            if let target = drag.target, let box = fit.frame(for: target) {
+            if !model.options.arrangement.isPoster, let target = drag.target, let box = fit.frame(for: target) {
                 Rectangle().fill(.mint.opacity(0.24))
                     .overlay { Rectangle().strokeBorder(.white, lineWidth: 5) }
                     .overlay { Rectangle().strokeBorder(.teal, lineWidth: 3) }

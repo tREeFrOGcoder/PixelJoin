@@ -37,6 +37,15 @@ final class LargeExportTests: XCTestCase {
                     kCGImageSourceThumbnailMaxPixelSize: 128] as [CFString: Any]
         XCTAssertNotNil(CGImageSourceCreateThumbnailAtIndex(check, 0, opts as CFDictionary))
         XCTAssertEqual(CGImageSourceGetStatusAtIndex(check, 0), .statusComplete)
+        let size = Pixels(width: 16128, height: 6048)
+        let preview = try ExportPixels.read(output, size: size, p3: false, rect: nil)
+        XCTAssertLessThanOrEqual(max(preview.width, preview.height), 1536)
+        let area = CGRect(x: 8059, y: 5922, width: 10, height: 100)
+        let patch = try ExportPixels.read(output, size: size, p3: false, rect: area)
+        let data = try XCTUnwrap(patch.dataProvider?.data)
+        let pixels = data as Data
+        XCTAssertLessThan(pixels[4], 7)
+        XCTAssertGreaterThan(pixels[4*9], 248)
         XCTAssertEqual(try fm.contentsOfDirectory(atPath: folder.path).count, 3)
     }
 }

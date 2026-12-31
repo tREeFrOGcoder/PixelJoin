@@ -42,3 +42,32 @@ struct SpacingControls: View {
         }
     }
 }
+
+struct PosterControls: View {
+    @Binding var options: Options
+
+    var body: some View {
+        Picker("画幅", selection: Binding(get: { options.ratio ?? .portrait }, set: { options.ratio = $0 })) {
+            ForEach(PosterRatio.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+        }.pickerStyle(.segmented)
+        HStack(spacing: 14) {
+            Picker("取景", selection: Binding(get: { options.wholePhotos ?? false }, set: { options.wholePhotos = $0 })) {
+                Text("铺满裁切").tag(false)
+                Text("整图").tag(true)
+            }.pickerStyle(.segmented)
+            Button { options.lettering = !(options.lettering ?? true) } label: {
+                Label("文字", systemImage: options.lettering == false ? "circle" : "checkmark.circle.fill")
+            }.fixedSize().accessibilityValue(options.lettering == false ? "关闭" : "开启")
+            Menu {
+                ForEach([0,4,8,16,24,32,48,64,96,128,192,256], id: \.self) { px in
+                    Button("\(px) px") {
+                        if options.linked { options.linkSpacing() }
+                        options.setSpacing(px, outside: true)
+                    }
+                }
+            } label: {
+                Text("外框 \(options.margin) px").font(.caption.monospacedDigit())
+            }.fixedSize()
+        }
+    }
+}
