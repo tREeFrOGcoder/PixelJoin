@@ -118,7 +118,90 @@ private struct PrintArt {
         c.fillPath()
     }
 
+    private func compactArt() {
+        switch poster.mode {
+        case .editorial:
+            if caption {
+                label("Vista", 14, 72, 80, pen, font: "TimesNewRomanPS-BoldMT")
+                star(197,30,15,accent,rays: 12,inner: 0.6)
+                label("THE PHOTO ISSUE    /    N° \(count)",980,61,21,pen,anchor: 1)
+                line(16,82,984,82,pen,2)
+                label("VISUAL DIARY",16,h-11,16,pen)
+                label("01 — \(count)",984,h-11,16,accent,anchor: 1)
+            }
+        case .instant:
+            let grid = pen.copy(alpha: 0.16)!
+            for x in stride(from: CGFloat(0), through: 1000, by: 32) { line(x,0,x,h,grid,1) }
+            for y in stride(from: CGFloat(0), through: h, by: 32) { line(0,y,1000,y,grid,1) }
+            if caption {
+                label("Little things",23,52,54,pen,font:"SnellRoundhand-Bold")
+                star(312,36,18,accent,rays: 5,inner: 0.48)
+                label("S C R A P B O O K    /    \(count)",978,48,18,pen,anchor: 1)
+            }
+        case .postage:
+            for y in stride(from: CGFloat(0), through: h-8, by: 28) {
+                for x in [CGFloat(0),986] {
+                    line(x,y+14,x+14,y,Int(y)%56 == 0 ? ink(0xd54b38) : ink(0x275385),10)
+                }
+            }
+            if caption {
+                label("PAR AVION",29,55,51,pen,font:"AvenirNext-Heavy")
+                label("AIR MAIL   •   \(count) PCS",970,47,21,pen,anchor: 1)
+            }
+        case .cinema:
+            c.setFillColor(pen.copy(alpha: 0.75)!)
+            for y in stride(from: CGFloat(10), through: h-20, by: 28) {
+                for x in [CGFloat(7),981] {
+                    c.addPath(CGPath(roundedRect: CGRect(x:x,y:y,width:12,height:17), cornerWidth:2,cornerHeight:2,transform:nil))
+                    c.fillPath()
+                }
+            }
+            if caption {
+                label("CINEMASCOPE",32,39,36,pen,font:"AvenirNextCondensed-Heavy")
+                label("REEL 01   /   \(count) FRAMES",967,36,20,accent,anchor: 1)
+            }
+        case .orbit:
+            if caption {
+                label("L U N A",23,51,47,pen,font:"TimesNewRomanPSMT")
+                label("PHASES   /   \(count)",977,46,19,accent,anchor: 1)
+                for i in 0..<7 { star(CGFloat(405+36*i),36,i == 3 ? 17 : 6,accent) }
+            }
+            if !poster.full {
+                for slot in poster.slots {
+                    let r = slot.rect, d = min(r.width,r.height)
+                    star(r.minX+d*0.043,r.minY+d*0.043,d*0.04,accent)
+                    star(r.maxX-d*0.044,r.maxY-d*0.044,d*0.027,pen)
+                }
+            }
+        case .arch:
+            if caption {
+                label("S  O  L  E  I  L",500,36,28,pen,font:"TimesNewRomanPS-BoldMT",anchor:0.5)
+                for i in 0..<3 {
+                    let y = CGFloat(i)*6+21
+                    line(20,y,350,y,accent,2)
+                    line(650,y,980,y,accent,2)
+                }
+            }
+        case .slash:
+            if caption {
+                label("IN MOTION",17,54,55,pen,font:"HelveticaNeue-BoldItalic")
+                for i in 0..<7 { let x = CGFloat(832+i*20); line(x,53,x+20,14,pen,11) }
+            }
+        default:
+            if caption {
+                label("Bloom",16,54,61,pen,font:"Georgia-BoldItalic")
+                for i in 0..<3 {
+                    let x = CGFloat(839+i*60)
+                    star(x,34,27,[ink(0xf45735),ink(0x4650be),ink(0xffee59)][i],rays: 10,inner: 0.65)
+                    c.setFillColor(ink(0x192327))
+                    c.fillEllipse(in: CGRect(x:x-5,y:29,width:10,height:10))
+                }
+            }
+        }
+    }
+
     func decorate() {
+        if poster.dense { compactArt(); return }
         switch poster.mode {
         case .editorial:
             if caption {
@@ -218,14 +301,14 @@ private struct PrintArt {
         let d = min(r.width, r.height)
         guard poster.mode == .postage || poster.mode == .instant else { return }
         let stamp = poster.mode == .postage
-        let padding = (stamp ? 0.065 : 0.035) * d
+        let padding = (poster.dense ? (stamp ? 0.029 : 0.019) : (stamp ? 0.065 : 0.035)) * d
         var border = r.insetBy(dx: -padding, dy: -padding)
-        if !stamp { border.size.height += d*0.087 }
+        if !stamp { border.size.height += d * (poster.dense ? 0.018 : 0.087) }
         c.saveGState()
         let shape = CGMutablePath()
         shape.addRect(border)
         if stamp {
-            let radius = d * 0.014
+            let radius = d * (poster.dense ? 0.010 : 0.014)
             let dx = border.width / (border.width / (radius*3.35)).rounded()
             let dy = border.height / (border.height / (radius*3.35)).rounded()
             for x in stride(from: border.minX+dx/2, to: border.maxX-0.01, by: dx) {
@@ -250,6 +333,14 @@ private struct PrintArt {
     }
 
     func finish(_ r: CGRect, index: Int) {
+        if poster.dense && poster.mode != .cinema {
+            if poster.mode == .instant && !poster.full && index%3 != 2 {
+                let d = min(r.width,r.height)
+                c.setFillColor(index.isMultiple(of: 2) ? ink(0xffdf9b,0.86) : ink(0xffb5b2,0.83))
+                c.fill(CGRect(x:r.midX-d*0.14, y:r.minY-d*0.041, width:d*0.28, height:d*0.067))
+            }
+            return
+        }
         let d = min(r.width,r.height)
         let number = String(format: "%02d", index+1)
         switch poster.mode {
@@ -295,7 +386,10 @@ private struct PrintArt {
         if poster.mode == .postage && !poster.full {
             c.saveGState()
             let color = ink(0x173e52,0.8)
-            c.translateBy(x: 825, y: h-141)
+            if poster.dense {
+                c.translateBy(x: 912, y: h-66)
+                c.scaleBy(x: 0.5, y: 0.5)
+            } else { c.translateBy(x: 825, y: h-141) }
             c.rotate(by: -0.24)
             c.setStrokeColor(color)
             for d in [CGFloat(76), 90] {
@@ -319,7 +413,7 @@ private struct PrintArt {
             }
             c.restoreGState()
         }
-        if poster.mode == .instant && !poster.full {
+        if poster.mode == .instant && !poster.full && !poster.dense {
             star(69,h*0.57,52,ink(0xffe778),rays: 5,inner: 0.46)
             star(910,h*0.35,40,ink(0xffed8a),rays: 4)
             star(954,h*0.32,15,pen)

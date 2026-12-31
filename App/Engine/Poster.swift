@@ -10,7 +10,7 @@ enum PosterRatio: String, Codable, CaseIterable, Sendable {
 
 /// Design in a 1000-unit coordinate space. The preview, hit targets and final render share paths.
 struct Poster: Sendable {
-    enum Mask: Sendable { case plain, circle, arch, bowl, leaf, slant, soft }
+    enum Mask: Sendable { case plain, circle, arch, bowl, leaf, slant, soft, porthole, arc, diagonal, petal }
     struct Slot: Sendable {
         let rect: CGRect
         let mask: Mask
@@ -25,8 +25,21 @@ struct Poster: Sendable {
             case .plain: return CGPath(rect: r, transform: nil)
             case .circle: return CGPath(ellipseIn: r, transform: nil)
             case .soft: return CGPath(roundedRect: r, cornerWidth: radius*0.2, cornerHeight: radius*0.2, transform: nil)
-            case .arch, .bowl:
-                let arc = min(r.width * 0.5, r.height * 0.78)
+            case .porthole:
+                return CGPath(roundedRect: r, cornerWidth: radius*0.56, cornerHeight: radius*0.56, transform: nil)
+            case .petal:
+                let p = CGMutablePath()
+                let bend = radius*0.72
+                p.move(to: CGPoint(x: r.minX, y: r.maxY))
+                p.addLine(to: CGPoint(x: r.minX, y: r.minY + bend))
+                p.addQuadCurve(to: CGPoint(x: r.minX+bend, y: r.minY), control: r.origin)
+                p.addLine(to: CGPoint(x: r.maxX, y: r.minY))
+                p.addLine(to: CGPoint(x: r.maxX, y: r.maxY-bend))
+                p.addQuadCurve(to: CGPoint(x: r.maxX-bend, y: r.maxY), control: CGPoint(x: r.maxX, y: r.maxY))
+                p.closeSubpath()
+                return p
+            case .arch, .bowl, .arc:
+                let arc = mask == .arc ? radius*0.39 : min(r.width * 0.5, r.height * 0.78)
                 let p = CGMutablePath()
                 p.move(to: CGPoint(x: r.minX, y: r.maxY))
                 p.addLine(to: CGPoint(x: r.minX, y: r.minY + arc))
@@ -38,7 +51,7 @@ struct Poster: Sendable {
                            control2: CGPoint(x: r.maxX, y: r.minY + arc * 0.448))
                 p.addLine(to: CGPoint(x: r.maxX, y: r.maxY))
                 p.closeSubpath()
-                if mask == .arch { return p }
+                if mask != .bowl { return p }
                 var flip = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: 2*r.midY)
                 return p.copy(using: &flip)!
             case .leaf:
@@ -48,9 +61,9 @@ struct Poster: Sendable {
                 p.addQuadCurve(to: CGPoint(x: r.minX, y: r.maxY), control: CGPoint(x: r.maxX, y: r.maxY))
                 p.closeSubpath()
                 return p
-            case .slant:
+            case .slant, .diagonal:
                 let p = CGMutablePath()
-                let d = min(110, r.width * 0.26)
+                let d = mask == .diagonal ? radius*0.13 : min(110, r.width * 0.26)
                 p.addLines(between: [CGPoint(x: r.minX + d, y: r.minY), CGPoint(x: r.maxX, y: r.minY),
                                      CGPoint(x: r.maxX - d, y: r.maxY), CGPoint(x: r.minX, y: r.maxY)])
                 p.closeSubpath()
@@ -68,15 +81,17 @@ struct Poster: Sendable {
     let paper: Paper
     let slots: [Slot]
 
-    static func plan(_ options: Options, count: Int, side: Int) -> CanvasPlan {
+    var dense: Bool { slots.count >= 6 }
+
+    static func plan(_ options: Options, count: Int, side: Int, design: PhotoDesign?) -> CanvasPlan {
         let mode = options.arrangement
-        let height = (options.ratio ?? .portrait).height
+        let height = design?.height ?? (options.ratio ?? .portrait).height
         let width = max(320, Int((CGFloat(side) * min(2.2, sqrt(CGFloat(count) * 0.72))).rounded()))
         let scale = CGFloat(width) / 1000
         let body = Int((height * scale).rounded())
         let edge = options.margin
-        var slots = layout(mode, count, height, titles: options.lettering != false)
-        if options.wholePhotos == true {
+        var slots = design?.slots ?? layout(mode, count, height, titles: options.lettering != false)
+        if options.wholePhotos == true && design == nil {
             slots = slots.map {
                 let extra = mode == .slash ? min(110, $0.rect.width * 0.26)/2 : 0
                 let inset = mode == .instant ? min($0.rect.width,$0.rect.height)*0.06 : 0

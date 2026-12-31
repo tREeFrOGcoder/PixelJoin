@@ -69,6 +69,10 @@ struct SettingsView: View {
                             ForEach(Sizing.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                         }
                     }
+                    if draft.defaults.arrangement == .down && draft.defaults.sizing == .aligned {
+                        Toggle("初选 6 张以上照片时自适应", isOn: Binding(
+                            get: { draft.smartStart ?? true }, set: { draft.smartStart = $0 }))
+                    }
                     if draft.defaults.arrangement == .grid {
                         Stepper("网格列数   \(draft.defaults.columns)", value: $draft.defaults.columns, in: 2...8)
                     }
@@ -76,7 +80,8 @@ struct SettingsView: View {
                         ForEach(Paper.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
                     if draft.defaults.arrangement.isPoster {
-                        PosterControls(options: $draft.defaults)
+                        Text("构图和轻裁在选入 6 张及以上时生效。").font(.caption).foregroundStyle(.secondary)
+                        PosterControls(options: $draft.defaults, many: true)
                     } else {
                         SpacingControls(options: $draft.defaults)
                     }

@@ -12,9 +12,10 @@ struct TemplateGallery: View {
     @Environment(\.dismiss) private var dismiss
 
     private enum Section: String, CaseIterable {
-        case posters = "设计款", featured = "多张主图", classics = "经典模板"
+        case adaptive = "大图", posters = "设计款", featured = "多张主图", classics = "经典模板"
         var hint: String {
             switch self {
+            case .adaptive: "保留完整照片。先选自适应，再试试大主图或双栏长图。"
             case .posters: "默认居中裁切。选好后可换画幅、关闭文字，或切换为整图。"
             case .featured: "前两三张优先放大。选好模板后，长按照片换位。"
             case .classics: "主次与画报突出第一张，胶片和相纸保留装饰框。"
@@ -22,15 +23,20 @@ struct TemplateGallery: View {
         }
     }
     @State private var section: Section
+    @State private var selected: Arrangement
+    private var many: Bool { model.photos.count >= 6 }
     init(model: Workspace) {
         self.model = model
         let mode = model.options.arrangement
-        _section = State(initialValue: !mode.creative || mode.isPoster ? .posters :
-                            Arrangement.featured.contains(mode) ? .featured : .classics)
+        let start: Arrangement = mode.creative ? mode : model.photos.count >= 6 ? .smart : .editorial
+        _selected = State(initialValue: start)
+        _section = State(initialValue: Arrangement.adaptive.contains(start) ? .adaptive :
+                         start.isPoster ? .posters : Arrangement.featured.contains(start) ? .featured : .classics)
     }
 
     private var choices: [Arrangement] {
         switch section {
+        case .adaptive: Arrangement.adaptive
         case .posters: Arrangement.posters
         case .featured: Arrangement.featured
         case .classics: [.focus, .cover, .offset, .film, .print, .grid]
@@ -39,34 +45,102 @@ struct TemplateGallery: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    Picker("模板分类", selection: $section) {
-                        ForEach(Section.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }.pickerStyle(.segmented)
-                    Text(section.hint)
-                        .font(.footnote).foregroundStyle(.secondary)
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                        ForEach(choices, id: \.self) { arrangement in
-                            card(arrangement)
-                        }
+            VStack(spacing: 12) {
+                Picker("模板分类", selection: $section) {
+                    ForEach(Section.allCases, id: \.self) { item in
+                        Text(item.rawValue).tag(item)
                     }
-                }.padding(.horizontal, 18).padding(.bottom, 24)
+                }.pickerStyle(.segmented)
+                if many {
+                    largePreview
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text(section.hint).font(.footnote).foregroundStyle(.secondary)
+                            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                                ForEach(choices, id: \.self) { card($0) }
+                            }
+                        }.padding(.bottom, 24)
+                    }
+                }
+            }.padding(.horizontal, many ? 14 : 18)
+            .onChange(of: section) { _, _ in
+                let active = model.options.arrangement
+                selected = choices.contains(active) ? active : choices[0]
             }
             .background(Color.canvas.ignoresSafeArea())
             .navigationTitle("创意模板").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                if many {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("应用") {
+                            model.options.arrangement = selected
+                            dismiss()
+                        }.accessibilityIdentifier("applyTemplate")
+                    }
+                }
             }
         }
     }
 
+    private func settings(_ mode: Arrangement) -> Options {
+        var copy = model.options
+        copy.arrangement = mode
+        return copy
+    }
+
+    private var hint: String {
+        switch selected {
+        case .smart: "保留全图，按照片比例自动排布"
+        case .leadPhoto: "放大第一张，其余照片完整入图"
+        case .doubleColumn: "每张保留全图，向上滑动查看下方"
+        default: selected.isPoster ? "应用后点「调整」可换构图和取景" : "保留全图，长按照片可换位"
+        }
+    }
+
+    @ViewBuilder private var largePreview: some View {
+        let options = settings(selected)
+        if let layout = try? CanvasPlan(model.photos.map(\.source.size), options) {
+            PhotoViewport(size: layout.size) {
+                Composition(photos: model.photos, plan: layout, paper: options.background)
+            }
+            .clipped()
+            .id(selected)
+            .accessibilityElement().accessibilityLabel("模板大图预览")
+            HStack(spacing: 6) {
+                Text(selected.rawValue).font(.headline)
+                Spacer()
+                Text(hint).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            ScrollView(.horizontal) {
+                HStack(spacing: 9) {
+                    ForEach(choices, id: \.self) { item in
+                        let settings = settings(item)
+                        if let choice = try? CanvasPlan(model.photos.map(\.source.size), settings) {
+                            Button { selected = item } label: {
+                                VStack(spacing: 6) {
+                                    Composition(photos: model.photos, plan: choice, paper: settings.background)
+                                        .frame(width: 76, height: 81)
+                                        .padding(5)
+                                        .background(.quinary, in: .rect(cornerRadius: 9))
+                                        .overlay {
+                                            RoundedRectangle(cornerRadius: 9)
+                                                .strokeBorder(selected == item ? Color.pine : .clear, lineWidth: 3)
+                                        }
+                                    Text(item.rawValue).font(.caption.weight(.semibold))
+                                        .foregroundStyle(selected == item ? Color.pine : .secondary)
+                                }
+                            }.buttonStyle(.plain).accessibilityIdentifier("choice-\(item.rawValue)")
+                        }
+                    }
+                }.padding(.vertical, 3)
+            }.scrollIndicators(.hidden).id(section).padding(.bottom, 12)
+        }
+    }
+
     @ViewBuilder private func card(_ arrangement: Arrangement) -> some View {
-        let options: Options = {
-            var copy = model.options
-            copy.arrangement = arrangement
-            return copy
-        }()
+        let options = settings(arrangement)
         let current = model.options.arrangement == arrangement
         if let layout = try? CanvasPlan(model.photos.map(\.source.size), options) {
             Button {

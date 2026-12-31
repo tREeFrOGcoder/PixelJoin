@@ -9,6 +9,8 @@ struct EditorView: View {
     @Binding var fullScreen: Bool
 
     @State private var templates = false
+    @State private var adjusting = false
+    private var many: Bool { model.photos.count >= 6 }
     private var mode: Arrangement { model.options.arrangement }
     private var controlHeight: CGFloat {
         mode == .grid ? 495 : (mode.creative ? 416 : 456)
@@ -52,91 +54,11 @@ struct EditorView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            ScrollView {
-                VStack(spacing: 14) {
-                    InteractiveCanvas(model: model, plan: plan) { fullScreen = true }
-                        .padding(14)
-                        .frame(height: max(170, proxy.size.height - controlHeight))
-                        .frame(maxWidth: .infinity)
-                        .background(.quinary, in: .rect(cornerRadius: 21))
-                        .overlay(alignment: .bottomTrailing) {
-                            Button { fullScreen = true } label: {
-                                Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                    .font(.footnote.bold()).padding(10).background(.regularMaterial, in: .circle)
-                            }.padding(6).accessibilityLabel("全屏查看")
-                        }
-                    HStack {
-                        Text(model.photos.count > 1 ? "长按拖动换位" : "1 张")
-                            .font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                        Spacer()
-                        Text("\(plan.size.label) px").font(.subheadline.monospacedDigit().weight(.semibold))
-                        Button { model.showingSettings = true } label: {
-                            HStack(spacing: 4) {
-                                Text(model.options.encoding.name)
-                                Image(systemName: "chevron.down").imageScale(.small)
-                            }.font(.caption.bold()).padding(.horizontal, 7).padding(.vertical, 5)
-                                .background(Color.pine.opacity(0.12), in: .rect(cornerRadius: 7))
-                        }.accessibilityLabel("导出设置")
-                    }
-                    filmstrip
-                    VStack(spacing: 12) {
-                        layouts
-                        if !mode.creative { sizeControls }
-                        if model.options.arrangement == .grid {
-                            Stepper("网格列数    \(min(model.photos.count, model.options.columns))",
-                                    value: Binding(get: { min(max(2, model.photos.count), model.options.columns) },
-                                                   set: { model.options.columns = $0 }),
-                                    in: 2...max(2, min(8, model.photos.count)))
-                                .disabled(model.photos.count <= 2)
-                        }
-                        if mode.isPoster {
-                            PosterControls(options: $model.options)
-                        } else {
-                            SpacingControls(options: $model.options)
-                        }
-                        HStack {
-                            Menu {
-                                Picker("底色", selection: $model.options.paper) {
-                                    ForEach(Paper.allCases, id: \.self) { value in
-                                        Text(value == .clear && model.options.encoding.lossy ? "透明（压缩后为白底）" : value.rawValue).tag(value)
-                                    }
-                                }
-                            } label: {
-                                Label(mode.isPoster && model.options.paper == .auto ? "主题底色" : model.options.background.rawValue, systemImage: "circle.lefthalf.filled")
-                            }
-                            Spacer()
-                            if mode.creative || (model.options.aligned && mode != .grid) {
-                                Text(mode == .film || mode == .print ? "间距按装饰框边缘计算" :
-                                     mode.isPoster ? "自带装帧 · 可另加外框" : mode.creative ? "创意模板" : "等比缩放")
-                                    .font(.caption).foregroundStyle(.secondary)
-                            } else {
-                                Menu {
-                                    Picker("对齐", selection: $model.options.placement) {
-                                        ForEach(Placement.allCases, id: \.self) { Text(title(for: $0)).tag($0) }
-                                    }
-                                } label: {
-                                    Label(title(for: model.options.placement), systemImage: "text.aligncenter")
-                                }
-                            }
-
-                        }.font(.subheadline.weight(.medium))
-                    }.font(.subheadline).padding(.horizontal, 15).padding(.vertical, 10)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
-                    if !plan.fits {
-                        Text("超出当前输出上限，请减少张数、缩小间距或调整布局。").font(.footnote).foregroundStyle(.orange)
-                    }
-                    if plan.limited {
-                        Text(model.options.encoding.lossy ? "已按导出设置缩小，请确认上方尺寸。" : "已按安全上限等比调整，请确认上方的输出尺寸。").font(.footnote).foregroundStyle(.orange)
-                    }
-                    Button(action: model.export) {
-                        Label(model.options.encoding.lossy ? "导出 \(model.options.encoding.name) · \(model.options.encoding.quality)%" :
-                              model.options.aligned ? "导出高清 PNG" : "导出原尺寸 PNG", systemImage: "square.and.arrow.up")
-                    }.buttonStyle(MainButton()).disabled(!plan.fits).opacity(plan.fits ? 1 : 0.45)
-                    .accessibilityIdentifier("export")
-                    Text("\(model.options.encoding.preset.rawValue)  ·  \(model.profile)  ·  8 位 SDR")
-                        .font(.caption).foregroundStyle(.secondary)
-                }.padding(.horizontal, 18).padding(.bottom, 14)
-            }.scrollBounceBehavior(.basedOnSize)
+            if many && proxy.size.height > 480 {
+                multiEditor
+            } else {
+                compactEditor(proxy)
+            }
         }
         .sheet(isPresented: $templates) { TemplateGallery(model: model) }
         #if DEBUG && targetEnvironment(simulator)
@@ -144,6 +66,142 @@ struct EditorView: View {
             if ProcessInfo.processInfo.arguments.contains("-templates") { templates = true }
         }
         #endif
+    }
+
+    private var info: some View {
+        HStack {
+            Text(model.photos.count > 1 ? "长按拖动换位" : "1 张")
+                .font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            Spacer()
+            Text("\(plan.size.label) px").font(.subheadline.monospacedDigit().weight(.semibold))
+            Button { model.showingSettings = true } label: {
+                HStack(spacing: 4) {
+                    Text(model.options.encoding.name)
+                    Image(systemName: "chevron.down").imageScale(.small)
+                }.font(.caption.bold()).padding(.horizontal, 7).padding(.vertical, 5)
+                    .background(Color.pine.opacity(0.12), in: .rect(cornerRadius: 7))
+            }.accessibilityLabel("导出设置")
+        }
+    }
+
+    private var controls: some View {
+        VStack(spacing: 12) {
+            if !many { layouts }
+            if !mode.creative { sizeControls }
+            if model.options.arrangement == .grid {
+                Stepper("网格列数    \(min(model.photos.count, model.options.columns))",
+                        value: Binding(get: { min(max(2, model.photos.count), model.options.columns) },
+                                       set: { model.options.columns = $0 }),
+                        in: 2...max(2, min(8, model.photos.count)))
+                    .disabled(model.photos.count <= 2)
+            }
+            if mode.isPoster {
+                PosterControls(options: $model.options, many: many)
+            } else {
+                SpacingControls(options: $model.options)
+            }
+            HStack {
+                Menu {
+                    Picker("底色", selection: $model.options.paper) {
+                        ForEach(Paper.allCases, id: \.self) { value in
+                            Text(value == .clear && model.options.encoding.lossy ? "透明（压缩后为白底）" : value.rawValue).tag(value)
+                        }
+                    }
+                } label: {
+                    Label(mode.isPoster && model.options.paper == .auto ? "主题底色" : model.options.background.rawValue, systemImage: "circle.lefthalf.filled")
+                }
+                Spacer()
+                if mode.creative || (model.options.aligned && mode != .grid) {
+                    Text(mode == .film || mode == .print ? "间距按装饰框边缘计算" :
+                         mode.isPoster ? "自带装帧 · 可另加外框" :
+                         Arrangement.adaptive.contains(mode) ? "整图 · 等比排版" : mode.creative ? "创意模板" : "等比缩放")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Menu {
+                        Picker("对齐", selection: $model.options.placement) {
+                            ForEach(Placement.allCases, id: \.self) { Text(title(for: $0)).tag($0) }
+                        }
+                    } label: {
+                        Label(title(for: model.options.placement), systemImage: "text.aligncenter")
+                    }
+                }
+
+            }.font(.subheadline.weight(.medium))
+        }.font(.subheadline).padding(.horizontal, 15).padding(.vertical, 10)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
+    }
+
+    private var exportButton: some View {
+        Button(action: model.export) {
+            Label(model.options.encoding.lossy ? "导出 \(model.options.encoding.name) · \(model.options.encoding.quality)%" :
+                  model.options.aligned ? "导出高清 PNG" : "导出原尺寸 PNG", systemImage: "square.and.arrow.up")
+        }.buttonStyle(MainButton()).disabled(!plan.fits).opacity(plan.fits ? 1 : 0.45)
+        .accessibilityIdentifier("export")
+    }
+
+    private var multiEditor: some View {
+        VStack(spacing: 9) {
+            PhotoViewport(size: plan.size) {
+                InteractiveCanvas(model: model, plan: plan) { fullScreen = true }
+            }
+            .frame(minHeight: 102)
+            .clipped()
+            HStack(spacing: 7) {
+                Button { fullScreen = true } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right").frame(width: 26, height: 29)
+                }.accessibilityLabel("全屏查看")
+                info
+            }
+            if plan.limited || !plan.fits {
+                Text(plan.fits ? "已按导出上限缩小，请确认尺寸" : "超出上限，请减少张数或间距")
+                    .font(.caption).foregroundStyle(.orange)
+            }
+            layouts.font(.subheadline)
+            if adjusting {
+                controls.fixedSize(horizontal: false, vertical: true)
+            } else {
+                filmstrip
+            }
+            HStack(spacing: 12) {
+                Button { adjusting.toggle() } label: {
+                    Label(adjusting ? "收起" : "调整", systemImage: adjusting ? "chevron.down" : "slider.horizontal.3")
+                        .font(.subheadline.bold()).frame(minWidth: 92, minHeight: 56)
+                        .background(Color.pine.opacity(0.1), in: .rect(cornerRadius: 16))
+                }.accessibilityIdentifier("manyAdjust")
+                exportButton
+            }
+        }.padding(.horizontal, 14).padding(.bottom, 8)
+    }
+
+    private func compactEditor(_ proxy: GeometryProxy) -> some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                InteractiveCanvas(model: model, plan: plan) { fullScreen = true }
+                    .padding(14)
+                    .frame(height: max(170, proxy.size.height - controlHeight))
+                    .frame(maxWidth: .infinity)
+                    .background(.quinary, in: .rect(cornerRadius: 21))
+                    .overlay(alignment: .bottomTrailing) {
+                        Button { fullScreen = true } label: {
+                            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                .font(.footnote.bold()).padding(10).background(.regularMaterial, in: .circle)
+                        }.padding(6).accessibilityLabel("全屏查看")
+                    }
+                info
+                if many { layouts }
+                filmstrip
+                controls
+                if !plan.fits {
+                    Text("超出当前输出上限，请减少张数、缩小间距或调整布局。").font(.footnote).foregroundStyle(.orange)
+                }
+                if plan.limited {
+                    Text(model.options.encoding.lossy ? "已按导出设置缩小，请确认上方尺寸。" : "已按安全上限等比调整，请确认上方的输出尺寸。").font(.footnote).foregroundStyle(.orange)
+                }
+                exportButton
+                Text("\(model.options.encoding.preset.rawValue)  ·  \(model.profile)  ·  8 位 SDR")
+                    .font(.caption).foregroundStyle(.secondary)
+            }.padding(.horizontal, 18).padding(.bottom, 14)
+        }.scrollBounceBehavior(.basedOnSize)
     }
 
     private var filmstrip: some View {

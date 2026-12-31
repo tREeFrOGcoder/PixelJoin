@@ -40,6 +40,9 @@ enum Arrangement: String, CaseIterable, Codable, Sendable {
     case editorial = "杂志封面", instant = "蓝调手账", postage = "海岛邮局", cinema = "宽银幕"
     case orbit = "星轨", arch = "日光拱廊", slash = "斜切", garden = "剪纸花园"
 
+    case smart = "自适应", leadPhoto = "大主图", doubleColumn = "双栏长图"
+
+    static let adaptive: [Self] = [.smart, .leadPhoto, .doubleColumn]
     static let posters: [Self] = [.editorial, .instant, .postage, .cinema, .orbit, .arch, .slash, .garden]
     var isPoster: Bool { Self.posters.contains(self) }
     static let featured: [Self] = [.wings, .spread, .triple, .diagonal, .steps, .wall]
@@ -81,6 +84,7 @@ struct Options: Equatable, Codable, Sendable {
     var ratio: PosterRatio?
     var wholePhotos: Bool?
     var lettering: Bool?
+    var composition: PhotoComposition?
     var spacing: Int { min(256, max(0, gap)) }
     var margin: Int { linked ? spacing : min(256, max(0, outer)) }
 
@@ -103,7 +107,7 @@ struct Options: Equatable, Codable, Sendable {
         case .film: return .black
         case .print: return .sand
         case .offset, .steps: return .sage
-        case .focus, .cover, .wings, .spread, .triple, .diagonal, .wall: return .white
+        case .smart, .leadPhoto, .doubleColumn, .focus, .cover, .wings, .spread, .triple, .diagonal, .wall: return .white
         default: return .clear
         }
     }
@@ -146,6 +150,11 @@ struct CanvasPlan: Sendable {
         try sizes.forEach { try $0.validate() }
         let w = sizes.map(\.width).max()!, h = sizes.map(\.height).max()!
         let reference = max(w, h)
+        // Solve once. Pixel-limit search must not repeatedly select a different layout.
+        let mode = options.arrangement
+        let adaptive = Arrangement.adaptive.contains(mode)
+        let photoLayout = adaptive ? PhotoLayout.choose(sizes, mode: mode, target: nil, gap: Double(options.spacing)) : nil
+        let design = mode.isPoster && sizes.count >= 6 ? PhotoDesign(sizes, options) : nil
         func layout(_ side: Int) -> Self {
             var plan = position(side)
             plan.encoding = options.encoding
@@ -155,8 +164,9 @@ struct CanvasPlan: Sendable {
             let factor = Double(side) / Double(reference)
             let width = max(1, Int((Double(w) * factor).rounded()))
             let height = max(1, Int((Double(h) * factor).rounded()))
+            if let photoLayout { return photoLayout.plan(options, sizes: sizes, side: side) }
             if options.arrangement.isPoster {
-                return Poster.plan(options, count: sizes.count, side: side)
+                return Poster.plan(options, count: sizes.count, side: side, design: design)
             }
             if Arrangement.featured.contains(options.arrangement) {
                 return Self.featured(sizes, options, width: width)

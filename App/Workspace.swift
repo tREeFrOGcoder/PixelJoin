@@ -72,6 +72,7 @@ struct ResultFile: Identifiable {
 struct Preferences: Codable, Equatable {
     var defaults = Options(linked: true)
     var snap = true
+    var smartStart: Bool?
     static let file = URL.applicationSupportDirectory.appendingPathComponent("Preferences-v1.json")
 }
 
@@ -138,6 +139,7 @@ final class Workspace: ObservableObject {
             message = "最多拼接 \(CanvasPlan.limit) 张，还能添加 \(room) 张。"
             return
         }
+        let initial = photos.isEmpty && options.arrangement == .down && options.sizing == .aligned
         busy = "正在读取图片"
         job = Task {
             defer { finish() }
@@ -161,6 +163,10 @@ final class Workspace: ObservableObject {
                     }
                 }
                 progress = Double(i + 1) / Double(count)
+            }
+            if initial, !Task.isCancelled, preferences.smartStart != false, photos.count >= 6,
+               photos.contains(where: { $0.source.size.height * 5 < $0.source.size.width * 9 }) {
+                options.arrangement = .smart
             }
             if failures > 0 && !Task.isCancelled { message = "\(failures) 张未能导入。\n\(firstFailure)" }
         }
@@ -189,11 +195,25 @@ final class Workspace: ObservableObject {
     func sample() {
         guard photos.isEmpty, busy == nil else { return }
         options = Options(arrangement: .grid, gap: 16, encoding: preferences.defaults.encoding)
-        load(count: 4) { i in
+        var total = 4
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-nine") {
+            total = 9
+            options = Options(encoding: preferences.defaults.encoding)
+        }
+        #endif
+        let nine = total == 9
+        load(count: total) { i in
             try await Task.detached(priority: .userInitiated) {
                 try Scratch.prepare()
                 let url = Scratch.root.appendingPathComponent(UUID().uuidString)
-                guard let data = UIImage(named: "Lake\(i)")?.pngData() else { throw JoinError.unreadable }
+                guard var sample = UIImage(named: "Lake\(i % 4)") else { throw JoinError.unreadable }
+                #if DEBUG && targetEnvironment(simulator)
+                if nine, let frame = sample.cgImage?.cropping(to: CGRect(x: 175, y: 0, width: 450, height: 600)) {
+                    sample = UIImage(cgImage: frame)
+                }
+                #endif
+                guard let data = sample.pngData() else { throw JoinError.unreadable }
                 try data.write(to: url, options: .completeFileProtection)
                 return url
             }.value

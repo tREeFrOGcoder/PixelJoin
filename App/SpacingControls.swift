@@ -46,15 +46,52 @@ struct SpacingControls: View {
 struct PosterControls: View {
     @Binding var options: Options
 
+    var many = false
+
     var body: some View {
-        Picker("画幅", selection: Binding(get: { options.ratio ?? .portrait }, set: { options.ratio = $0 })) {
-            ForEach(PosterRatio.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-        }.pickerStyle(.segmented)
-        HStack(spacing: 14) {
-            Picker("取景", selection: Binding(get: { options.wholePhotos ?? false }, set: { options.wholePhotos = $0 })) {
-                Text("铺满裁切").tag(false)
-                Text("整图").tag(true)
+        if many {
+            HStack {
+                Text("构图").font(.subheadline)
+                Picker("构图", selection: $options.composition) {
+                    Text("默认").tag(PhotoComposition?.none)
+                    ForEach(PhotoComposition.allCases, id: \.self) { Text($0.rawValue).tag(Optional($0)) }
+                }.pickerStyle(.segmented)
+            }
+            HStack {
+                Text("画幅").font(.subheadline)
+                if options.composition == .double {
+                    Spacer()
+                    Text("双栏自动延长画幅").font(.footnote).foregroundStyle(.secondary).frame(height: 32)
+                } else {
+                    Picker("画幅", selection: $options.ratio) {
+                        Text("自动").tag(PosterRatio?.none)
+                        ForEach(PosterRatio.allCases, id: \.self) { Text($0.rawValue).tag(Optional($0)) }
+                    }.pickerStyle(.segmented)
+                }
+            }
+            HStack {
+                Text("取景").font(.subheadline)
+                Picker("取景", selection: $options.wholePhotos) {
+                    Text("轻裁").tag(Bool?.none)
+                    Text("整图").tag(Optional(true))
+                    Text("铺满裁切").tag(Optional(false))
+                }.pickerStyle(.segmented)
+            }
+        } else {
+            Picker("画幅", selection: Binding(get: { options.ratio ?? .portrait }, set: { options.ratio = $0 })) {
+                ForEach(PosterRatio.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }.pickerStyle(.segmented)
+        }
+        HStack(spacing: 14) {
+            if many {
+                Text("装帧").foregroundStyle(.secondary)
+                Spacer()
+            } else {
+                Picker("取景", selection: Binding(get: { options.wholePhotos ?? false }, set: { options.wholePhotos = $0 })) {
+                    Text("铺满裁切").tag(false)
+                    Text("整图").tag(true)
+                }.pickerStyle(.segmented)
+            }
             Button { options.lettering = !(options.lettering ?? true) } label: {
                 Label("文字", systemImage: options.lettering == false ? "circle" : "checkmark.circle.fill")
             }.fixedSize().accessibilityValue(options.lettering == false ? "关闭" : "开启")

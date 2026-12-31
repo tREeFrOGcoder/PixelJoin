@@ -42,6 +42,25 @@ final class CanvasTests: XCTestCase {
         return [Int(data[0]), Int(data[1]), Int(data[2])]
     }
 
+    func testNinePhotoCanvasSwapsAcrossFirstRow() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-nine"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["1350 × 1800 px"].waitForExistence(timeout: 15))
+        let canvas = app.buttons["放大预览"]
+        let left = CGVector(dx: 1.0/6, dy: 1.0/6), center = CGVector(dx: 0.5, dy: 1.0/6)
+        let beforeLeft = try sample(canvas, at: left), beforeCenter = try sample(canvas, at: center)
+        XCTAssertNotEqual(beforeLeft, beforeCenter)
+        canvas.coordinate(withNormalizedOffset: left).press(forDuration: 0.45,
+                                                            thenDragTo: canvas.coordinate(withNormalizedOffset: center))
+        let afterLeft = try sample(canvas, at: left), afterCenter = try sample(canvas, at: center)
+        for channel in 0..<3 {
+            XCTAssertEqual(afterLeft[channel], beforeCenter[channel], accuracy: 6)
+            XCTAssertEqual(afterCenter[channel], beforeLeft[channel], accuracy: 6)
+        }
+    }
+
     func testPressAndDragSwapsTheTwoPhotosOnCanvas() throws {
         let app = openSample()
         let canvas = app.buttons["放大预览"]

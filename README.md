@@ -2,23 +2,40 @@
 
 iPhone 上的本地拼图工具。选照片、挑布局、长按拖换，选择 PNG、HEIC 或 JPEG，比较成片的真实体积与像素细节。无需账户，无水印。
 
-A native SwiftUI collage editor for iPhone. Match widths or heights automatically, keep original pixel sizes, or choose from 19 creative layouts. Drag photos to swap positions. Compare the actual PNG, HEIC and JPEG files at 100% to 400% magnification. Processing stays on device. The interface is in Simplified Chinese.
+A native SwiftUI collage editor for iPhone. Match widths or heights automatically, keep original pixel sizes, or choose from 22 creative layouts. For larger sets, preview a photo-aware mosaic, a lead photo composition or a two-column scroll. Drag photos to swap positions. Compare the actual PNG, HEIC and JPEG files at 100% to 400% magnification. Processing stays on device. The interface is in Simplified Chinese.
 
 <p align="center">
-  <img src="docs/templates.png" alt="新设计款实时预览" width="30%">
+  <img src="docs/nine.png" alt="九张竖图自动对齐" width="30%">
+  <img src="docs/gallery.png" alt="模板的大图预览与横向选择栏" width="30%">
   <img src="docs/comparison.png" alt="三种文件的实际大小和原像素对照" width="30%">
-  <img src="docs/settings.png" alt="画质及默认布局设置" width="30%">
 </p>
+
+## 照片多时怎么拼
+
+在默认的「竖拼 · 高清对齐」下，一开始就选入 **6 张及以上**普通照片会切换到「自适应」。这一行为可以在设置中关闭。全部为高宽比至少 1.8 的长图时仍竖拼。添加照片时保留正在编辑的布局。
+
+| 模板 → 大图 | 排版效果 |
+| --- | --- |
+| 自适应 | 按输入比例比较横排、竖排和分组方式，尽量让每张图都有足够面积。9 张相同的 3∶4 竖图会排成 3 × 3，保留完整画面。 |
+| 大主图 | 优先放大第一张，旁边和下方自动分组。长按任一张拖到主图位置即可换主角。 |
+| 双栏长图 | 分为两栏，保留每张照片的完整内容，适合在手机上上下滑动查看。 |
+
+六张起，编辑画布和选模板的预览都会放大。模板页横滑底部的缩略图，点「应用」确认，取消可返回原排版。长图可滚动，点照片可查看全图。编辑页点「调整」切换排版参数和缩略图栏。
 
 ## 设计款
 
-![七张内置示例图的八种构图](docs/designs.png)
+![九张竖图的八种构图](docs/designs.png)
 
-上排从左至右是杂志封面、蓝调手账、海岛邮局、宽银幕。下排是星轨、日光拱廊、斜切、剪纸花园。示例用四幅内置插画重复排成七张。
+上排从左至右是杂志封面、蓝调手账、海岛邮局、宽银幕。下排是星轨、日光拱廊、斜切、剪纸花园。示例使用四幅内置插画裁成 3∶4 竖图并重复排成九张。
 
-- 选择「模板 → 设计款」。切换 4∶5、1∶1 和 9∶16 时会重新排版。长按大图、圆形和倾斜的相纸都能换位。
-- 「铺满裁切」以照片中心取景。「整图」完整放入照片，同时取消异形裁切和旋转。可单独开关文字和更换底色。
-- 标题、纸边、胶带、邮戳、星轨等由程序绘制。画幅内的装帧使用独立设计，常规内间距在这里不生效。外框按像素加在画幅以外，可设为 0。为控制图形绘制的内存开销，设计款总面积最多 3,600 万像素。
+- 1 至 5 张使用海报构图。6 至 30 张使用更窄的标题、装饰和画框，根据照片宽高比分配位置。
+- 多图在「调整」中可切换默认、均衡、主图和双栏。自动画幅随照片确定尺寸，也可选 4∶5、1∶1、9∶16。双栏始终按内容延长画布，退出双栏恢复原画幅。
+- 多图「轻裁」优先保留画面，过于宽窄的分格会适当留白。「整图」完整放入照片，取消异形裁切和旋转。「铺满裁切」允许更多裁切。文字可单独关闭。
+- 标题、纸边、胶带、邮戳、星轨等由程序绘制。画幅内的装帧使用独立设计，常规内间距在这里不生效。外框按像素加在画幅以外，可设为 0。设计款总面积最多 3,600 万像素。
+
+[NinePhotoTests](Tests/NinePhotoTests.swift) 用九个 480 × 640 纯色输入跑实际绘制流程，按可见像素统计，被裁切、装饰遮挡和边缘混色的部分都扣除。自动画幅、默认构图下，八款设计合计照片占各自页面面积的 78% 至 85%，单张最少保留 92% 以上。换用其他比例、张数或设置时结果会变化。
+
+界面和构图思路参考了 [BeFunky 的排版预览](https://www.befunky.com/learn/collage-wizard/)、[PicCollage 的网格调整界面](https://piccollage.com/blog/how-to-use-resizable-grids-new-feature/) 和 [collage 的最小照片面积优化](https://github.com/vinodhalaharvi/collage)。排版和绘制在 Swift 中独立实现。
 
 ## 全图布局
 
