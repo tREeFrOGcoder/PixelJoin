@@ -204,7 +204,10 @@ extension BoardTests {
     func testSixteenNineCoverageCalculatedFromProjectedTiles() throws {
         let sizes = Array(repeating:Pixels(width:480,height:640),count:9)
         let choices = Board.suggestions(sizes,ratio:.wide)
-        for option in choices.prefix(2) {
+        let equal = try XCTUnwrap(choices.first { $0.title == "等面积" })
+        let reducedCrop = try XCTUnwrap(choices.first { $0.title == "少裁" })
+        XCTAssertEqual(choices.firstIndex { $0.title == "少裁" }, 5)
+        for option in [equal, reducedCrop] {
             var board = Board(sizes:sizes,ratio:.wide)
             board.cells = option.frames
             let plan = try CanvasPlan(sizes,Options(arrangement:.canvas,linked:true,board:board,gapStyle:.thin))
@@ -218,6 +221,95 @@ extension BoardTests {
             print("16:9", option.title,plan.size.label,plan.gap,mean,least)
             XCTAssertGreaterThan(mean,option.title == "少裁" ? 0.935 : 0.80)
             XCTAssertGreaterThan(least,option.title == "少裁" ? 0.87 : 0.74)
+        }
+    }
+}
+
+extension BoardTests {
+    private var nineInputs: [[Pixels]] {
+        let landscape = Pixels(width: 6000, height: 4000)
+        let shapes = [
+            portraits[0], landscape, Pixels(width: 4032, height: 3024),
+            Pixels(width: 1179, height: 2556), Pixels(width: 1200, height: 1200)
+        ]
+        var samples = [portraits, Array(repeating: landscape, count: 9)]
+        for seed in 0..<shapes.count {
+            samples.append((0..<9).map { shapes[($0 + seed) % shapes.count] })
+        }
+        return samples
+    }
+
+    func testNineNamedLayoutsStayAvailableAcrossShapesAndRatios() throws {
+        let expected = ["等面积", "错行", "错列", "回旋", "环抱"]
+        for ratio in BoardRatio.presets + [.init(1,3), .init(3,1), .init(7,5)] {
+            for sizes in nineInputs {
+                let choices = Board.suggestions(sizes, ratio: ratio)
+                XCTAssertEqual(choices.prefix(expected.count).map(\.title), expected,
+                               "\(ratio.label), first image \(sizes[0].label)")
+                var prior = Set<Set<[Int]>>()
+                for option in choices {
+                    assertPartition(option.frames, count:9, fair:false)
+                    let signature = Set(option.frames.map { cell in
+                        [cell.minX,cell.minY,cell.width,cell.height].map { Int(($0*1000).rounded()) }
+                    })
+                    XCTAssertTrue(prior.insert(signature).inserted, "Duplicate layout \(option.title)")
+                    for cell in option.frames {
+                        XCTAssertEqual(cell.width * cell.height * 9, 1, accuracy: 0.180001)
+                    }
+                }
+            }
+        }
+    }
+}
+
+extension BoardTests {
+    func testWideAndTallTurnsAdaptToPhotoDirection() throws {
+        let horizontal = Array(repeating: Pixels(width:4032,height:3024), count:9)
+        for (sizes,ratio) in [(portraits,BoardRatio.wide), (horizontal,BoardRatio(9,16))] {
+            let choices = Board.suggestions(sizes,ratio:ratio)
+            for title in ["回旋","环抱"] {
+                let option = try XCTUnwrap(choices.first { $0.title == title })
+                let aspect = Double(sizes[0].width)/Double(sizes[0].height)
+                let visibility = option.frames.map { cell -> Double in
+                    let relative = cell.width/cell.height * ratio.value / aspect
+                    return min(relative,1/relative)
+                }
+                XCTAssertGreaterThan(try XCTUnwrap(visibility.min()), 0.60, "\(ratio.label) \(title)")
+                XCTAssertGreaterThan(visibility.reduce(0,+)/9, 0.74, "\(ratio.label) \(title)")
+            }
+        }
+    }
+
+    func testEveryNamedLayoutRetainsFramingAndTiledPixelsWhileDragging() throws {
+        let sizes = try XCTUnwrap(nineInputs.last)
+        for ratio in BoardRatio.presets + [.init(1,3),.init(3,1)] {
+            let choices = Board.suggestions(sizes,ratio:ratio)
+            var board = Board(sizes:sizes, ratio:ratio)
+            let crops = sizes.indices.map { Framing(turns:$0%4,zoom:1.7,x:0.1*Double($0),y:0.9) }
+            board.crops = crops
+            for option in choices {
+                board.cells = option.frames
+                for i in sizes.indices {
+                    let seam = try XCTUnwrap(board.seams(at:i).last)
+                    board.move(seam,by:i%2 == 0 ? 0.2 : -0.25,together:i%3 == 0,snap:0.015)
+                }
+                assertPartition(board.cells,count:9,fair:false)
+                XCTAssertEqual(board.checked(for:sizes),board)
+                let settings = Options(arrangement:.canvas,linked:true,encoding:.init(preset:.compact),
+                                       board:board,gapStyle:.thick)
+                let plan = try CanvasPlan(sizes,settings)
+                XCTAssertTrue(plan.fits)
+                var cells = [CGRect]()
+                for tile in plan.tiles {
+                    XCTAssertEqual(tile.crop, crops[tile.index])
+                    let rect = CGRect(x:tile.x, y:tile.y, width:tile.size.width+plan.gap,
+                                      height:tile.size.height+plan.gap)
+                    XCTAssertTrue(cells.allSatisfy { !$0.intersects(rect) })
+                    cells.append(rect)
+                }
+                let total = cells.reduce(0.0) { $0+$1.width*$1.height }
+                XCTAssertEqual(total, Double((plan.size.width-plan.gap)*(plan.size.height-plan.gap)))
+            }
         }
     }
 }

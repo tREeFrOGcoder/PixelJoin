@@ -112,7 +112,12 @@ private struct TouchSurface: UIViewRepresentable {
     func updateUIView(_ view: Surface, context: Context) {
         view.expand = expand
         view.track = track
-        view.isAccessibilityElement = expand != nil
+        view.isAccessibilityElement = true
+        if expand == nil {
+            view.accessibilityLabel = "拼图全屏预览"
+            view.accessibilityIdentifier = "inspectorImage"
+            view.accessibilityTraits = .image
+        }
     }
 
     final class Surface: UIView {

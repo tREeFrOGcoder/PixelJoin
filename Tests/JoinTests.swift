@@ -298,3 +298,41 @@ extension JoinTests {
         }
     }
 }
+
+extension JoinTests {
+    func testMixedGridExportHasOnlyTheSelectedGapsAndCentersWholePhotos() throws {
+        // Opposite 2:1 shapes give four 16×16 cells. The ramp distinguishes
+        // aligning the crop from stretching each original to its slot.
+        let ramp = (0..<16).map { UInt8(10 + 15 * $0) }
+        let wide = try fixture(Array(repeating: ramp, count: 8).flatMap { $0 }, width: 16)
+        let tall = try fixture(ramp.flatMap { Array(repeating: $0, count: 8) }, width: 8)
+        let images = [wide, tall, tall, wide]
+        for placement in Placement.allCases {
+            for whole in [false, true] {
+                let options = Options(arrangement: .grid, placement: placement, gap: 3, linked: true, gridWhole: whole)
+                let file = try export(images, options)
+                let size = try Source(file).size
+                XCTAssertEqual(size, Pixels(width: 41, height: 41))
+                let image = try read(file)
+                var opaque = 0
+                for y in 0..<41 {
+                    for x in 0..<41 {
+                        let index = (y * 41 + x) * 4
+                        let u = x % 19 - 3, v = y % 19 - 3
+                        let horizontal = (x / 19 == y / 19)
+                        let centered = (4..<12).contains(horizontal ? v : u)
+                        let visible = u >= 0 && v >= 0 && (!whole || centered)
+                        if image[index + 3] == 255 { opaque += 1 }
+                        XCTAssertEqual(image[index + 3], visible ? 255 : 0, "pixel \(x), \(y)")
+                    }
+                }
+                XCTAssertEqual(opaque, 4 * 16 * (whole ? 8 : 16))
+                let left = image[4 * (11 * 41 + 4)]
+                let top = image[4 * (4 * 41 + 30)]
+                let expected = ramp[whole ? 1 : placement.inset(8)]
+                XCTAssertEqual(Int(left), Int(expected), accuracy: 5)
+                XCTAssertEqual(Int(top), Int(expected), accuracy: 5)
+            }
+        }
+    }
+}

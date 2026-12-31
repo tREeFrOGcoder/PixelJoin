@@ -9,6 +9,7 @@ extension Paper {
 
 struct TemplateGallery: View {
     @ObservedObject var model: Workspace
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.dismiss) private var dismiss
 
     private enum Section: String, CaseIterable {
@@ -94,7 +95,9 @@ struct TemplateGallery: View {
         switch selected {
         case .smart: "保留全图，按照片比例自动排布"
         case .leadPhoto: "放大第一张，其余照片完整入图"
-        case .doubleColumn: "每张保留全图，向上滑动查看下方"
+        case .doubleColumn: "完整显示双栏，应用后可放大查看"
+        case .grid: model.options.sizing == .original || model.options.gridWhole == true
+            ? "保留完整照片，比例不同时可能留边" : "等格铺满，比例不同时会裁边"
         default: selected.isPoster ? "应用后点「调整」可换构图和取景" : "保留全图，长按照片可换位"
         }
     }
@@ -102,12 +105,33 @@ struct TemplateGallery: View {
     @ViewBuilder private var largePreview: some View {
         let options = settings(selected)
         if let layout = try? CanvasPlan(model.photos.map(\.source.size), options) {
-            PhotoViewport(size: layout.size) {
-                Composition(photos: model.photos, plan: layout, paper: options.background)
+            if verticalSizeClass == .compact {
+                GeometryReader { proxy in
+                    HStack(spacing: 12) {
+                        overview(layout, options)
+                        ScrollView { choiceStrip }
+                            .frame(width: min(proxy.size.width*0.49, 385))
+                    }
+                }
+            } else {
+                overview(layout, options)
+                choiceStrip
             }
-            .clipped()
-            .id(selected)
-            .accessibilityElement().accessibilityLabel("模板大图预览")
+        }
+    }
+
+    private func overview(_ layout: CanvasPlan, _ options: Options) -> some View {
+        PhotoViewport(size: layout.size) {
+            Composition(photos: model.photos, plan: layout, paper: options.background)
+                .accessibilityElement().accessibilityLabel("模板大图预览")
+                .accessibilityIdentifier("galleryPreview")
+        }
+        .clipped()
+        .id(selected)
+    }
+
+    private var choiceStrip: some View {
+        VStack(spacing: 10) {
             HStack(spacing: 6) {
                 Text(selected.rawValue).font(.headline)
                 Spacer()

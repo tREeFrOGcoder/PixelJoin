@@ -99,6 +99,9 @@ struct BoardEditor: View {
                 .presentationDetents([.height(295)])
         }
         .onChange(of: draft.oriented) { _, _ in refreshIdeas() }
+        .onChange(of: panel) { _, next in
+            if next != .crop { isolate = false }
+        }
         .onChange(of: ratio) { _, _ in refreshIdeas() }
         #if DEBUG && targetEnvironment(simulator)
         .onAppear {
@@ -274,7 +277,7 @@ struct BoardEditor: View {
                 case .crop: crops
                 case .spacing: spacing(plan)
                 }
-            }.frame(minHeight: 125)
+            }.frame(minHeight: options.count > 5 ? 157 : 125)
         }.padding(10)
             .background(Color(uiColor:.secondarySystemGroupedBackground), in: .rect(cornerRadius: 22))
             .fixedSize(horizontal: false, vertical: true)
@@ -297,7 +300,7 @@ struct BoardEditor: View {
                 }
             }.scrollIndicators(.hidden)
             HStack(spacing: 6) {
-                ForEach(options.indices, id: \.self) { i in
+                ForEach(options.indices.prefix(5), id: \.self) { i in
                     let active = options[i].frames == draft.board.cells
                     Button { setLayout(i) } label: {
                         VStack(spacing: 4) {
@@ -308,7 +311,22 @@ struct BoardEditor: View {
                             Text(options[i].title).font(.caption2.weight(.medium))
                         }
                     }.foregroundStyle(active ? Color.pine : Color.secondary)
+                    .accessibilityLabel(options[i].title)
                     .accessibilityIdentifier("layout-\(i)")
+                }
+            }
+            if options.count > 5 {
+                HStack(spacing: 6) {
+                    ForEach(options.indices.dropFirst(5), id: \.self) { i in
+                        let active = options[i].frames == draft.board.cells
+                        Button { setLayout(i) } label: {
+                            Text(options[i].title).font(.footnote.weight(.semibold))
+                                .lineLimit(1).minimumScaleFactor(0.8)
+                                .frame(maxWidth: .infinity, minHeight: 34)
+                                .foregroundStyle(active ? Color.canvas : Color.pine)
+                                .background(active ? Color.pine : Color.pine.opacity(0.07),in:.rect(cornerRadius:9))
+                        }.accessibilityIdentifier("layout-\(i)")
+                    }
                 }
             }
         }
@@ -496,7 +514,7 @@ private func record(_ prior: BoardDraft) {
             }
         } else if let seam = gesture.seam {
             let vertical = seam.edge.vertical
-            let span = max(1, vertical ? fit.box.width : fit.box.height)
+            let span = max(1, vertical ? fit.partitionSize.width : fit.partitionSize.height)
             let delta = vertical ? e.delta.width : e.delta.height
             let mark = state.board.move(seam, by: delta/span, together: together, snap: snap ? 6/span : 0)
             if mark != nil && mark != gesture.snapped { UISelectionFeedbackGenerator().selectionChanged() }

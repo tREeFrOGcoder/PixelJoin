@@ -45,11 +45,14 @@ struct Photo: Identifiable {
     let id = UUID()
     let source: Source
     let thumbnail: UIImage
+    let preview: PreviewRaster
 
     init(copy url: URL) throws {
         do {
             source = try Source(url)
-            thumbnail = UIImage(cgImage: try source.thumbnail(longEdge: 768))
+            let reduced = try source.thumbnail(longEdge: 768)
+            preview = PreviewRaster(image: reduced, size: source.size)
+            thumbnail = UIImage(cgImage: reduced)
         } catch {
             try? FileManager.default.removeItem(at: url)
             throw error
@@ -70,7 +73,7 @@ struct ResultFile: Identifiable {
 }
 
 struct Preferences: Codable, Equatable {
-    var defaults = Options(linked: true, gapStyle: .thin)
+    var defaults = Options(linked: true, gapStyle: .thin, autoColumns: true)
     var spacingVersion: Int? = 1
     var snap = true
     var smartStart: Bool?
@@ -105,6 +108,10 @@ final class Workspace: ObservableObject {
         if let data = try? Data(contentsOf: Preferences.file),
            let value = try? JSONDecoder().decode(Preferences.self, from: data) {
             preferences = value
+            if preferences.defaults.autoColumns == nil {
+                // Preserve explicitly configured grid projects on upgrade.
+                preferences.defaults.autoColumns = value.defaults.columns == 2 && value.defaults.arrangement != .grid
+            }
             if preferences.spacingVersion == nil {
                 // Only migrate the previous factory zero. Preserve custom pixel settings.
                 if value.defaults.linked && value.defaults.gap == 0 && value.defaults.outer == 0 {
@@ -222,11 +229,19 @@ final class Workspace: ObservableObject {
     func sample() {
         guard photos.isEmpty, busy == nil else { return }
         let prefs = preferences.defaults
-        options = Options(arrangement: .grid, gap: prefs.gap, linked: prefs.linked,
-                          outer: prefs.outer, encoding: prefs.encoding, gapStyle: prefs.gapStyle)
+        options = Options(arrangement: .grid, columns: prefs.columns, gap: prefs.gap, linked: prefs.linked,
+                          outer: prefs.outer, encoding: prefs.encoding, gapStyle: prefs.gapStyle,
+                          autoColumns: prefs.autoColumns, gridWhole: prefs.gridWhole)
         var total = 4
         #if DEBUG && targetEnvironment(simulator)
-        if ProcessInfo.processInfo.arguments.contains("-nine") {
+        let camera = ProcessInfo.processInfo.arguments.contains("-camera")
+        if camera {
+            // Keep the camera QA fixture independent of any saved UI-test settings.
+            preferences = Preferences()
+            options = preferences.defaults
+            options.encoding = Encoding(preset:.balanced)
+        }
+        if camera || ProcessInfo.processInfo.arguments.contains("-nine") {
             total = 9
             options.arrangement = .down
         }
@@ -238,6 +253,10 @@ final class Workspace: ObservableObject {
                 let url = Scratch.root.appendingPathComponent(UUID().uuidString)
                 guard var sample = UIImage(named: "Lake\(i % 4)") else { throw JoinError.unreadable }
                 #if DEBUG && targetEnvironment(simulator)
+                if camera {
+                    try autoreleasepool { try CameraFixture.write(index: i, art: sample, to: url) }
+                    return url
+                }
                 if nine, let frame = sample.cgImage?.cropping(to: CGRect(x: 175, y: 0, width: 450, height: 600)) {
                     sample = UIImage(cgImage: frame)
                 }

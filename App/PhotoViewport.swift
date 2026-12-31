@@ -1,26 +1,18 @@
 import SwiftUI
 
-/// Show the full width on tall pages. A narrow overview is still available in the inspector.
+/// An overview always fits both axes. Keep the hit area on the visible
+/// collage, even for a very tall strip or a wide landscape composition.
 struct PhotoViewport<Content: View>: View {
     let size: Pixels
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         GeometryReader { proxy in
-            let w = proxy.size.width, h = proxy.size.height
-            let ratio = CGFloat(size.height)/CGFloat(size.width)
-            if w*ratio > h*1.16 {
-                ScrollView(.vertical) {
-                    content().frame(width: w, height: min(w*ratio, 5400))
-                }.scrollIndicatorsFlash(onAppear: true)
-            } else if h/ratio > w*1.65 {
-                ScrollView(.horizontal) {
-                    content().frame(width: min(h/ratio, 5400), height: h)
-                }.scrollIndicatorsFlash(onAppear: true)
-            } else {
-                content().frame(width: w, height: h)
-            }
+            let w = CGFloat(size.width), h = CGFloat(size.height)
+            let scale = min(proxy.size.width / w, proxy.size.height / h)
+            content()
+                .frame(width: w * scale, height: h * scale)
+                .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
         }
-        .id(size.label)
     }
 }

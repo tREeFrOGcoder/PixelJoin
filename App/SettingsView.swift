@@ -64,7 +64,9 @@ struct SettingsView: View {
                     Picker("默认布局", selection: $draft.defaults.arrangement) {
                         ForEach(Arrangement.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
-                    if !draft.defaults.arrangement.creative {
+                    if draft.defaults.arrangement == .grid {
+                        GridControls(options: $draft.defaults)
+                    } else if !draft.defaults.arrangement.creative {
                         Picker("尺寸", selection: $draft.defaults.sizing) {
                             ForEach(Sizing.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                         }
@@ -72,9 +74,6 @@ struct SettingsView: View {
                     if draft.defaults.arrangement == .down && draft.defaults.sizing == .aligned {
                         Toggle("初选 6 张以上照片时自适应", isOn: Binding(
                             get: { draft.smartStart ?? true }, set: { draft.smartStart = $0 }))
-                    }
-                    if draft.defaults.arrangement == .grid {
-                        Stepper("网格列数   \(draft.defaults.columns)", value: $draft.defaults.columns, in: 2...8)
                     }
                     Picker("默认底色", selection: $draft.defaults.paper) {
                         ForEach(Paper.allCases, id: \.self) { Text($0.rawValue).tag($0) }

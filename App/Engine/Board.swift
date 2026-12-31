@@ -275,7 +275,7 @@ extension Board {
             b.cells.allSatisfy { abs(Double(n)*$0.width*$0.height - 1) <= 0.180001 }
         }
         func offer(_ name: String, _ cells: [CGRect]) {
-            guard result.count < 5, !result.contains(where: { earlier in
+            guard result.count < (n == 9 ? 8 : 5), !result.contains(where: { earlier in
                 zip(earlier.frames, cells).allSatisfy { a,b in
                     abs(a.midX-b.midX)+abs(a.midY-b.midY)+abs(a.width-b.width)+abs(a.height-b.height) < 0.001
                 }
@@ -293,7 +293,7 @@ extension Board {
             for i in first.indices where edge.position(first[i]) < 1-1e-8 {
                 let seam = Seam(index: i, edge: edge)
                 let span = edge.vertical ? first[i].width : first[i].height
-                if abs(edge.position(staggered.cells[i])-edge.position(first[i])) < 1e-8 {
+                if n != 9, abs(edge.position(staggered.cells[i])-edge.position(first[i])) < 1e-8 {
                     let lane = lanes.firstIndex(of: Int((coordinates[i]*10000).rounded())) ?? 0
                     var offset = staggered
                     offset.move(seam, by: (lane.isMultiple(of: 2) ? 0.145 : -0.145)*span, together: false, snap: 0)
@@ -315,6 +315,14 @@ extension Board {
             if lanes.count >= 2 && breaks.count > 1 && loss(staggered.cells) <= original+0.22 {
                 offer(edge.vertical ? "错行" : "错列",staggered.cells)
             }
+        }
+        if n == 9 {
+            result += nineStyles(ratio: ratio, loss: loss)
+            if best < original*0.95 { offer("少裁", fitted.cells) }
+            for (i, frames) in equal.dropFirst().enumerated() where loss(frames) < original + 0.2 {
+                offer("等分 \(i+2)", frames)
+            }
+            return result
         }
         if best < original*0.95 {
             offer("少裁",fitted.cells)
@@ -342,5 +350,134 @@ extension Board {
             offer("等分 \(i+2)", frames)
         }
         return result
+    }
+}
+
+private extension Board {
+    /// Named nine-photo layouts are available independently of the best equal
+    /// partition. Rank variants within each family, never filter out a family.
+    static func nineStyles(ratio: BoardRatio, loss: ([CGRect]) -> Double) -> [Suggestion] {
+        let thirds = CGFloat(1) / 3
+        let grid = (0..<9).map { i in
+            CGRect(x: CGFloat(i%3)*thirds, y: CGFloat(i/3)*thirds, width: thirds, height: thirds)
+        }
+
+        func transpose(_ r: CGRect) -> CGRect {
+            CGRect(x: r.minY, y: r.minX, width: r.height, height: r.width)
+        }
+
+        // Alternate short cuts within complete bands. Choose two, three or
+        // four bands so wide canvases can use 4+5 instead of squeezing a 3×3.
+        func staggered(rows: Bool) -> [CGRect] {
+            let runs = [[3,3,3], [4,5], [5,4], [2,2,2,3], [2,2,3,2], [2,3,2,2], [3,2,2,2]]
+            var best = [CGRect](), cost = Double.infinity
+            for run in runs {
+                for direction: CGFloat in [1,-1] {
+                    var frames = [CGRect]()
+                    var y = CGFloat.zero
+                    for (band, count) in run.enumerated() {
+                        let share = CGFloat(count)/9
+                        let height = share * 0.6 + 0.4 / CGFloat(run.count)
+                        let width = 1 / CGFloat(count)
+                        let shift = direction * (band.isMultiple(of: 2) ? 1 : -1) * width
+                            * (run.count == 3 ? 0.145 : 0.085)
+                        for i in 0..<count {
+                            let start = i == 0 ? 0 : CGFloat(i)*width + shift
+                            let end = i == count-1 ? 1 : CGFloat(i+1)*width + shift
+                            let r = CGRect(x:start, y:y, width:end-start, height:height)
+                            frames.append(rows ? r : transpose(r))
+                        }
+                        y += height
+                    }
+                    // Visit staggered columns by row too, so the first three
+                    // photos do not jump to the left column on a 3×3 mosaic.
+                    if !rows {
+                        let columns = frames
+                        frames.removeAll(keepingCapacity:true)
+                        for item in 0..<(run.max() ?? 0) {
+                            var start = 0
+                            for length in run {
+                                if item < length { frames.append(columns[start+item]) }
+                                start += length
+                            }
+                        }
+                    }
+                    let value = loss(frames)
+                    if value < cost { best = frames; cost = value }
+                }
+            }
+            return best
+        }
+
+        // Keep the four short, clockwise turns even when the automatic layout
+        // is asymmetric. All four retain the central photo and the input order.
+        func windmill(_ direction: CGFloat) -> [CGRect] {
+            var ring = Board(ratio:ratio, cells:grid)
+            for (i, edge) in [(0,Edge.right), (2,.bottom), (8,.left), (6,.top)] {
+                let delta = (edge.leading ? -1 : 1) * direction * thirds * 0.15
+                ring.move(Seam(index:i,edge:edge), by:delta, together:false, snap:0)
+            }
+            return ring.cells
+        }
+
+        // A wide pinwheel has two offset axes and four protruding corner
+        // photos. Keep a four-photo and a five-photo block instead of forcing
+        // portrait photos into a third horizontal strip. Rotate for tall pages.
+        func turn() -> [CGRect] {
+            func strip(_ cuts: [CGFloat], _ y: CGFloat, _ h: CGFloat) -> [CGRect] {
+                zip(cuts, cuts.dropFirst()).map {
+                    CGRect(x: $0, y: y, width: $1-$0, height: h)
+                }
+            }
+            let wide: [CGRect] = strip([0,0.25,0.46], 0, 0.45)
+                + strip([0.46,0.73,1], 0, 0.48)
+                + strip([0,0.23,0.46], 0.45, 0.55)
+                + strip([0.46,0.637,0.814,1], 0.48, 0.52)
+            var tall: [CGRect] = wide.map { r in
+                CGRect(x: 1-r.maxY, y: r.minX, width: r.height, height: r.width)
+            }
+            tall.sort { $0.minY == $1.minY ? $0.minX < $1.minX : $0.minY < $1.minY }
+            var best = windmill(1)
+            for frames in [wide, tall] where loss(frames) < loss(best) { best = frames }
+            return best
+        }
+
+        // Alternative to the inward turns. Two matching pairs flank an
+        // interlocking 2+3 core. Transpose for a portrait canvas.
+        func embrace() -> [CGRect] {
+            var best = windmill(-1)
+            var cost = loss(best)
+            for vertical in [true,false] {
+                for top in [2,3] {
+                    var frames = [CGRect]()
+                    let side = CGFloat(2)/9
+                    let h: CGFloat = top == 2 ? 0.45 : 0.55
+                    for x in [0,1-side] {
+                        for y in [CGFloat.zero,0.5] {
+                            frames.append(CGRect(x:x,y:y,width:side,height:0.5))
+                        }
+                    }
+                    for count in [top,5-top] {
+                        let w = (1-2*side) / CGFloat(count)
+                        for i in 0..<count {
+                            frames.append(CGRect(x:side+CGFloat(i)*w, y:count == top ? 0 : h,
+                                                 width:w, height:count == top ? h : 1-h))
+                        }
+                    }
+                    if !vertical { frames = frames.map(transpose) }
+                    frames.sort { $0.minY == $1.minY ? $0.minX < $1.minX : $0.minY < $1.minY }
+                    let value = loss(frames)
+                    if value < cost { best = frames; cost = value }
+                }
+            }
+            return best
+        }
+
+        return [
+            Suggestion(title:"错行",frames:staggered(rows:true)),
+            Suggestion(title:"错列",frames:staggered(rows:false)),
+            Suggestion(title:"回旋",frames:turn()),
+            Suggestion(title:"环抱",frames:embrace())
+        ]
     }
 }

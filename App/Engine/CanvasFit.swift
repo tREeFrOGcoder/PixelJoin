@@ -4,6 +4,7 @@ import Foundation
 struct CanvasFit {
     let box: CGRect
     let factor: CGFloat
+    let partitionSize: CGSize
     private let poster: Poster?
     private let tiles: [CanvasPlan.Tile]
 
@@ -12,6 +13,10 @@ struct CanvasFit {
         factor = max(0, min(viewport.width / w, viewport.height / h))
         box = CGRect(x: (viewport.width - w * factor) / 2, y: (viewport.height - h * factor) / 2,
                      width: w * factor, height: h * factor)
+        // Board boundaries are normalized inside the outer frame. The final
+        // gap is removed from the last cell, so include it in the span.
+        let inset = CGFloat(2*plan.margin-plan.gap)
+        partitionSize = CGSize(width: (w-inset)*factor, height: (h-inset)*factor)
         tiles = plan.tiles
         poster = plan.poster
     }

@@ -64,8 +64,10 @@ struct EditorView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            if many && proxy.size.height > 480 {
-                multiEditor
+            if proxy.size.width > proxy.size.height * 1.25 {
+                landscapeEditor(proxy)
+            } else if many && proxy.size.height > 480 {
+                multiEditor(proxy)
             } else {
                 compactEditor(proxy)
             }
@@ -83,7 +85,10 @@ struct EditorView: View {
     }
 
     private var info: some View {
-        HStack {
+        HStack(spacing: 7) {
+            Button { fullScreen = true } label: {
+                Image(systemName: "arrow.up.left.and.arrow.down.right").frame(width: 28, height: 31)
+            }.accessibilityLabel("全屏查看")
             Text(model.photos.count > 1 ? "长按拖动换位" : "1 张")
                 .font(.caption.weight(.medium)).foregroundStyle(.secondary)
             Spacer()
@@ -95,19 +100,16 @@ struct EditorView: View {
                 }.font(.caption.bold()).padding(.horizontal, 7).padding(.vertical, 5)
                     .background(Color.pine.opacity(0.12), in: .rect(cornerRadius: 7))
             }.accessibilityLabel("导出设置")
-        }
+        }.lineLimit(1).minimumScaleFactor(0.74)
     }
 
     private var controls: some View {
         VStack(spacing: 12) {
             if !many { layouts }
-            if !mode.creative { sizeControls }
-            if model.options.arrangement == .grid {
-                Stepper("网格列数    \(min(model.photos.count, model.options.columns))",
-                        value: Binding(get: { min(max(2, model.photos.count), model.options.columns) },
-                                       set: { model.options.columns = $0 }),
-                        in: 2...max(2, min(8, model.photos.count)))
-                    .disabled(model.photos.count <= 2)
+            if mode == .grid {
+                GridControls(options: $model.options, count: model.photos.count)
+            } else if !mode.creative {
+                sizeControls
             }
             if mode.isPoster {
                 PosterControls(options: $model.options, many: many, margin: plan.margin)
@@ -125,7 +127,9 @@ struct EditorView: View {
                     Label(mode.isPoster && model.options.paper == .auto ? "主题底色" : model.options.background.rawValue, systemImage: "circle.lefthalf.filled")
                 }
                 Spacer()
-                if mode.creative || (model.options.aligned && mode != .grid) {
+                if mode == .grid && model.options.aligned && model.options.gridWhole == true {
+                    Text("整张居中，比例不同时留边").font(.caption).foregroundStyle(.secondary)
+                } else if mode.creative || (model.options.aligned && mode != .grid) {
                     Text(mode == .film || mode == .print ? "间距按装饰框边缘计算" :
                          mode == .canvas ? "点「画布」调分格和取景" :
                          mode.isPoster ? "自带装帧 · 可另加外框" :
@@ -137,7 +141,9 @@ struct EditorView: View {
                             ForEach(Placement.allCases, id: \.self) { Text(title(for: $0)).tag($0) }
                         }
                     } label: {
-                        Label(title(for: model.options.placement), systemImage: "text.aligncenter")
+                        let anchor = title(for: model.options.placement)
+                        Label(mode == .grid && model.options.aligned ? anchor + "裁切" : anchor,
+                              systemImage: "text.aligncenter")
                     }
                 }
 
@@ -154,35 +160,24 @@ struct EditorView: View {
         .accessibilityIdentifier("export")
     }
 
-    private var multiEditor: some View {
+    private func multiEditor(_ proxy: GeometryProxy) -> some View {
         VStack(spacing: 9) {
-            Group {
-                if mode == .canvas {
-                    // A chosen aspect should remain visible edge to edge on return.
-                    InteractiveCanvas(model: model, plan: plan) { fullScreen = true }
-                        .aspectRatio(CGFloat(plan.size.width)/CGFloat(plan.size.height), contentMode: .fit)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    PhotoViewport(size: plan.size) {
-                        InteractiveCanvas(model: model, plan: plan) { fullScreen = true }
-                    }
-                }
+            PhotoViewport(size: plan.size) {
+                InteractiveCanvas(model: model, plan: plan) { fullScreen = true }
             }
-            .frame(minHeight: 102)
+            .frame(minHeight: 80)
             .clipped()
-            HStack(spacing: 7) {
-                Button { fullScreen = true } label: {
-                    Image(systemName: "arrow.up.left.and.arrow.down.right").frame(width: 26, height: 29)
-                }.accessibilityLabel("全屏查看")
-                info
-            }
+            info
             if plan.limited || !plan.fits {
                 Text(plan.fits ? "已按导出上限缩小，请确认尺寸" : "超出上限，请减少张数或间距")
                     .font(.caption).foregroundStyle(.orange)
             }
             layouts.font(.subheadline)
             if adjusting {
-                controls.fixedSize(horizontal: false, vertical: true)
+                ViewThatFits(in: .vertical) {
+                    controls.fixedSize(horizontal: false, vertical: true)
+                    ScrollView { controls }.frame(maxHeight: max(145,proxy.size.height - 300))
+                }.layoutPriority(1)
             } else {
                 filmstrip
             }
@@ -197,22 +192,38 @@ struct EditorView: View {
         }.padding(.horizontal, 14).padding(.bottom, 8)
     }
 
+    private var preview: some View {
+        PhotoViewport(size: plan.size) {
+            InteractiveCanvas(model: model, plan: plan) { fullScreen = true }
+        }
+        .padding(8).frame(maxWidth: .infinity)
+        .background(.quinary, in: .rect(cornerRadius: 21))
+    }
+
+    /// Only the tools scroll. Picking a layout while scrolled down cannot
+    /// push the preview offscreen or leave a button covering its corner.
     private func compactEditor(_ proxy: GeometryProxy) -> some View {
-        ScrollView {
-            VStack(spacing: 14) {
-                InteractiveCanvas(model: model, plan: plan) { fullScreen = true }
-                    .padding(14)
-                    .frame(height: max(170, proxy.size.height - controlHeight))
-                    .frame(maxWidth: .infinity)
-                    .background(.quinary, in: .rect(cornerRadius: 21))
-                    .overlay(alignment: .bottomTrailing) {
-                        Button { fullScreen = true } label: {
-                            Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                .font(.footnote.bold()).padding(10).background(.regularMaterial, in: .circle)
-                        }.padding(6).accessibilityLabel("全屏查看")
-                    }
+        VStack(spacing: 8) {
+            preview.frame(height: max(148, proxy.size.height - controlHeight))
+            info
+            compactTools
+        }.padding(.horizontal, 16)
+    }
+
+    private func landscapeEditor(_ proxy: GeometryProxy) -> some View {
+        HStack(spacing: 12) {
+            VStack(spacing: 6) {
+                preview
                 info
-                if many { layouts }
+            }
+            compactTools.frame(width:min(400, proxy.size.width*0.50))
+        }.padding(.horizontal, 12).padding(.bottom, 6)
+    }
+
+    private var compactTools: some View {
+        ScrollView {
+            VStack(spacing: 12) {
+                if many { layouts.font(.subheadline) }
                 filmstrip
                 controls
                 if !plan.fits {
@@ -224,7 +235,7 @@ struct EditorView: View {
                 exportButton
                 Text("\(model.options.encoding.preset.rawValue)  ·  \(model.profile)  ·  8 位 SDR")
                     .font(.caption).foregroundStyle(.secondary)
-            }.padding(.horizontal, 18).padding(.bottom, 14)
+            }.padding(.bottom, 12)
         }.scrollBounceBehavior(.basedOnSize)
     }
 
@@ -297,9 +308,9 @@ struct Composition: View {
                 context.withCGContext { c in
                     c.translateBy(x: box.minX, y: box.minY)
                     c.scaleBy(x: factor, y: factor)
-                    try? poster.paint(in: c, size: plan.size) { index in
-                        guard let frame = photos[index].thumbnail.cgImage else { throw JoinError.unreadable }
-                        return (frame, photos[index].source.size, .identity)
+                    poster.paint(in: c, size: plan.size) { index in
+                        let raster = photos[index].preview
+                        return (raster.image, raster.size, raster.transform)
                     }
                 }
                 return
@@ -313,12 +324,12 @@ struct Composition: View {
                 for tile in band.tiles where photos.indices.contains(tile.index) {
                     let rect = fit.frame(tile)
                     let photo = photos[tile.index]
-                    if let crop = tile.crop, let image = photo.thumbnail.cgImage {
+                    if let crop = tile.crop {
                         context.withCGContext { c in
                             c.saveGState()
                             c.translateBy(x: rect.minX, y: rect.maxY)
                             c.scaleBy(x: 1, y: -1)
-                            crop.paint(image, size: photo.source.size, transform: .identity, in: rect.size, context: c)
+                            photo.preview.paint(crop, in: rect.size, context: c)
                             c.restoreGState()
                         }
                     } else {
@@ -335,6 +346,7 @@ struct InspectView: View {
     let plan: CanvasPlan
     @Environment(\.dismiss) private var dismiss
     @State private var zoom: CGFloat = 1
+    @State private var fit = CGSize(width:1,height:1)
     var body: some View {
         VStack {
             HStack {
@@ -343,25 +355,37 @@ struct InspectView: View {
                 Button("完成") { dismiss() }.fontWeight(.semibold)
             }.padding()
             GeometryReader { proxy in
-                let width = proxy.size.width, height = proxy.size.height
+                let width = max(1,proxy.size.width), height = max(1,proxy.size.height)
                 let ratio = CGFloat(plan.size.width) / CGFloat(plan.size.height)
                 let w = min(width, height * ratio), h = w / ratio
-                ScrollView([.horizontal, .vertical]) {
-                    InteractiveCanvas(model: model, plan: plan)
-                        .frame(width: w * zoom, height: h * zoom)
-                        .frame(minWidth: width, minHeight: height)
-                }
-                .overlay(alignment: .bottom) {
-                    HStack {
-                        Button("全图") { zoom = 1 }
-                        Button("适宽") { zoom = min(40, width / w) }
-                        Button("适高") { zoom = min(40, height / h) }
-                        Button { zoom = max(1, zoom / 2) } label: { Image(systemName: "minus.magnifyingglass") }
-                        Button { zoom = min(40, zoom * 2) } label: { Image(systemName: "plus.magnifyingglass") }
+                Group {
+                    if zoom == 1 {
+                        PhotoViewport(size: plan.size) {
+                            InteractiveCanvas(model: model, plan: plan)
+                        }
+                    } else {
+                        ScrollView([.horizontal, .vertical]) {
+                            InteractiveCanvas(model: model, plan: plan)
+                                .frame(width: w * zoom, height: h * zoom)
+                                .frame(minWidth: width, minHeight: height)
+                        }
                     }
-                    .buttonStyle(.bordered).padding(10).background(.ultraThinMaterial, in: .capsule).padding(.bottom)
+                }
+                .onChange(of: CGSize(width: width/w, height: height/h), initial: true) { _, newFit in
+                    fit = newFit
                 }
             }
+            .clipped()
+            // Reserve a separate row. Controls must never cover the bottom of the image.
+            HStack(spacing: 6) {
+                Button("全图") { zoom = 1 }
+                Button("适宽") { zoom = min(40, max(1, fit.width)) }
+                Button("适高") { zoom = min(40, max(1, fit.height)) }
+                Button { zoom = max(1, zoom / 2) } label: { Image(systemName: "minus.magnifyingglass") }
+                Button { zoom = min(40, zoom * 2) } label: { Image(systemName: "plus.magnifyingglass") }
+            }
+            .buttonStyle(.bordered).font(.subheadline).padding(8)
+            .background(.ultraThinMaterial, in: .capsule).padding(.bottom, 8)
         }.background(Color.canvas.ignoresSafeArea())
     }
 }

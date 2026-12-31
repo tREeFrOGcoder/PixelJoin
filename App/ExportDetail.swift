@@ -39,14 +39,19 @@ struct ExportDetail: View {
         VStack(spacing: 10) {
             GeometryReader { proxy in
                 let request = Request(id: file.id, region: crop(proxy.size))
+                let width = CGFloat(file.size.width), height = CGFloat(file.size.height)
+                let fit = min(proxy.size.width/width, proxy.size.height/height)
+                let surface = zoom == 0 ? CGSize(width:width*fit,height:height*fit) : proxy.size
                 ZStack {
                     Color.black.opacity(0.045)
                     if let decoded {
                         let image = Image(decorative: decoded, scale: scale)
                         if zoom == 0 {
-                            image.resizable().scaledToFit()
-                                .accessibilityElement().accessibilityAddTraits(.isImage).accessibilityLabel("导出全图")
-                                .accessibilityIdentifier("exportedImage")
+                            // Sampled PNG thumbnails can be one pixel off in aspect.
+                            // Use the same file dimensions for the image, hits and zoom.
+                            image.resizable()
+                                .accessibilityElement().accessibilityAddTraits(.isImage)
+                                .accessibilityLabel("导出全图").accessibilityIdentifier("exportedImage")
                         } else {
                             image.resizable().interpolation(.none)
                                 .frame(width: CGFloat(decoded.width*zoom)/scale, height: CGFloat(decoded.height*zoom)/scale)
@@ -58,17 +63,16 @@ struct ExportDetail: View {
                         Text("无法读取细节，仍可保存文件。").font(.footnote)
                     } else { ProgressView("读取成片…").font(.caption) }
                 }
-                .frame(width: proxy.size.width, height: proxy.size.height)
+                .frame(width: surface.width, height: surface.height)
                 .clipped()
                 .contentShape(Rectangle())
                 .onTapGesture { p in
-                    let width = CGFloat(file.size.width), height = CGFloat(file.size.height)
                     if zoom == 0 {
-                        let fit = min(proxy.size.width/width, proxy.size.height/height)
                         guard fit > 0 else { return }
-                        let x = 0.5 + (p.x-proxy.size.width/2)/(fit*width)
-                        let y = 0.5 + (p.y-proxy.size.height/2)/(fit*height)
-                        center = CGPoint(x: min(1,max(x,0)), y: min(1,max(y,0)))
+                        let x = p.x/surface.width
+                        let y = p.y/surface.height
+                        guard (0...1).contains(x), (0...1).contains(y) else { return }
+                        center = CGPoint(x: x, y: y)
                         zoom = 1
                     } else { zoom = 0 }
                 }
@@ -83,6 +87,7 @@ struct ExportDetail: View {
                         let y = (region.midY-value.translation.height*ratio)/CGFloat(file.size.height)
                         center = CGPoint(x: min(1,max(0,x)), y: min(1,max(0,y)))
                     }, including: zoom > 0 ? .all : .subviews)
+                .position(x:proxy.size.width/2, y:proxy.size.height/2)
                 .task(id: request) {
                     decoded = nil
                     failed = false

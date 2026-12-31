@@ -31,7 +31,9 @@ final class NinePhotoUITests: XCTestCase {
         XCTAssertTrue(canvas.waitForExistence(timeout: 5))
         let before = canvas.frame.minY
         app.swipeUp()
-        XCTAssertLessThan(canvas.frame.minY, before - 30)
+        XCTAssertEqual(canvas.frame.minY, before, accuracy: 1)
+        XCTAssertTrue(app.windows.firstMatch.frame.contains(canvas.frame))
+        XCTAssertLessThanOrEqual(canvas.frame.maxY,app.buttons["网格"].frame.minY)
         app.buttons["export"].tap()
         XCTAssertTrue(app.staticTexts["PNG 已生成"].waitForExistence(timeout: 17))
         app.buttons["完成"].tap()

@@ -88,6 +88,14 @@ struct Options: Equatable, Codable, Sendable {
     var composition: PhotoComposition?
     var board: Board?
     var gapStyle: GapStyle?
+    var autoColumns: Bool?
+    var gridWhole: Bool?
+
+    func gridColumns(count: Int) -> Int {
+        let proposed = autoColumns == true ? Int(ceil(sqrt(Double(max(0, count))))) : columns
+        return max(1, min(8, count, proposed))
+    }
+
     var spacing: Int { gapStyle == nil ? min(256, max(0, gap)) : max(0, gap) }
     var margin: Int { linked ? spacing : min(256, max(0, outer)) }
 
@@ -176,6 +184,7 @@ struct CanvasPlan: Sendable {
         let mode = options.arrangement
         let board = mode == .canvas
             ? (options.board?.checked(for: sizes) ?? Board(sizes: sizes, ratio: Board.suggested(sizes))) : nil
+        let grid = mode == .grid && options.aligned ? Self.gridCell(sizes, width: w, height: h) : nil
         let adaptive = Arrangement.adaptive.contains(mode)
         let photoLayout = adaptive ? PhotoLayout.choose(sizes, mode: mode, target: nil, gap: Double(options.spacing)) : nil
         let design = mode.isPoster && sizes.count >= 6 ? PhotoDesign(sizes, options) : nil
@@ -189,6 +198,11 @@ struct CanvasPlan: Sendable {
         func position(_ side: Int) -> Self {
             let factor = Double(side) / Double(reference)
             if let board { return board.plan(sizes, options, scale: factor) }
+            if let grid {
+                let cell = Pixels(width: max(1, Int((Double(grid.width) * factor).rounded())),
+                                  height: max(1, Int((Double(grid.height) * factor).rounded())))
+                return Self.regular(sizes, options, gridCell: cell)
+            }
             let width = max(1, Int((Double(w) * factor).rounded()))
             let height = max(1, Int((Double(h) * factor).rounded()))
             if let photoLayout { return photoLayout.plan(options, sizes: sizes, side: side) }
@@ -206,16 +220,12 @@ struct CanvasPlan: Sendable {
                     return Pixels(width: max(1, Int((Double(source.width) * factor).rounded())),
                                   height: max(1, Int((Double(source.height) * factor).rounded())))
                 }
-                let sx = Double(width) / Double(source.width), sy = Double(height) / Double(source.height)
-                let scale: Double = switch options.arrangement {
-                case .down: sx
-                case .across: sy
-                default: min(sx, sy)
-                }
+                let scale = mode == .down ? Double(width) / Double(source.width)
+                                          : Double(height) / Double(source.height)
                 return Pixels(width: max(1, Int((Double(source.width) * scale).rounded())),
                               height: max(1, Int((Double(source.height) * scale).rounded())))
             }
-            return Self.regular(scaled, options, cell: Pixels(width: width, height: height))
+            return Self.regular(scaled, options)
         }
         var best = layout(reference)
         // A lossy preset can cap the final long edge. Original-size PNG always stays 1:1.
@@ -242,19 +252,35 @@ struct CanvasPlan: Sendable {
         self.marks = marks
     }
 
-    private static func regular(_ sizes: [Pixels], _ options: Options, cell: Pixels) -> Self {
-        let grid = options.arrangement == .grid && options.aligned
+    /// A single frame shape for all photos. The geometric midpoint balances
+    /// the crop at both ends of the aspect range. For larger sets, use the
+    /// central half of the range so a lone panorama cannot reshape every tile.
+    private static func gridCell(_ sizes: [Pixels], width: Int, height: Int) -> Pixels {
+        let aspects = sizes.map { Double($0.width) / Double($0.height) }.sorted()
+        let trim = (aspects.count - 1) / 4
+        let aspect = sqrt(aspects[trim] * aspects[aspects.count - 1 - trim])
+        // Keep the largest source dimensions when the difference is rounding.
+        if abs(Double(width) - Double(height) * aspect) <= 1 {
+            return Pixels(width: width, height: height)
+        }
+        return Pixels(width: max(1, min(width, Int((Double(height) * aspect).rounded()))),
+                      height: max(1, min(height, Int((Double(width) / aspect).rounded()))))
+    }
+
+    private static func regular(_ sizes: [Pixels], _ options: Options, gridCell: Pixels? = nil) -> Self {
         let columns: Int = switch options.arrangement {
         case .across: sizes.count
         case .down: 1
-        default: min(sizes.count, max(1, options.columns))
+        default: options.gridColumns(count: sizes.count)
         }
         let rows = (sizes.count + columns - 1) / columns
-        var widths = Array(repeating: grid ? cell.width : 0, count: columns)
-        var heights = Array(repeating: grid ? cell.height : 0, count: rows)
-        for (i, s) in sizes.enumerated() {
-            widths[i % columns] = max(widths[i % columns], s.width)
-            heights[i / columns] = max(heights[i / columns], s.height)
+        var widths = Array(repeating: gridCell?.width ?? 0, count: columns)
+        var heights = Array(repeating: gridCell?.height ?? 0, count: rows)
+        if gridCell == nil {
+            for (i, s) in sizes.enumerated() {
+                widths[i % columns] = max(widths[i % columns], s.width)
+                heights[i / columns] = max(heights[i / columns], s.height)
+            }
         }
         let gap = options.spacing
         let edge = options.margin
@@ -268,9 +294,19 @@ struct CanvasPlan: Sendable {
             for column in 0..<columns {
                 let index = row * columns + column
                 guard index < sizes.count else { break }
-                let s = sizes[index]
+                let source = sizes[index]
+                let s = gridCell ?? source
+                var crop: Framing?
+                if gridCell != nil && source.width * s.height != source.height * s.width {
+                    let anchor: Double = switch options.placement {
+                    case .start: 0
+                    case .center: 0.5
+                    case .end: 1
+                    }
+                    crop = options.gridWhole == true ? Framing(whole: true) : Framing(x: anchor, y: anchor)
+                }
                 tiles.append(Tile(index: index, x: x + options.placement.inset(widths[column] - s.width),
-                                  y: y + options.placement.inset(heights[row] - s.height), size: s))
+                                  y: y + options.placement.inset(heights[row] - s.height), size: s, crop: crop))
                 x += widths[column] + gap
             }
             result.append(Band(start: y, height: heights[row], tiles: tiles))
