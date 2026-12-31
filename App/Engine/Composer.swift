@@ -117,7 +117,7 @@ private final class Raster {
         let width = tile.size.width, height = tile.size.height
         let stride = 4 * width
         // Preserve straight-alpha RGBA samples directly when ImageIO offers them.
-        if tile.size == source.size, paper == .clear, source.orientation == 1, image.bitsPerComponent == 8,
+        if tile.crop == nil, tile.size == source.size, paper == .clear, source.orientation == 1, image.bitsPerComponent == 8,
            image.bitsPerPixel == 32, image.bytesPerRow == stride, image.alphaInfo == .last,
            image.byteOrderInfo != .order32Little, image.colorSpace?.name == space.name,
            image.decode == nil, let data = image.dataProvider?.data,
@@ -137,12 +137,16 @@ private final class Raster {
                 context.fill(bounds)
             }
             // Scale the oriented image directly from the original, once, at export time.
-            context.scaleBy(x: CGFloat(width) / CGFloat(source.size.width),
-                            y: CGFloat(height) / CGFloat(source.size.height))
-            context.concatenate(source.transform)
-            context.interpolationQuality = tile.size == source.size ? .none : .high
-            context.setShouldAntialias(false)
-            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            if let crop = tile.crop {
+                crop.paint(image, size: source.size, transform: source.transform, in: bounds.size, context: context)
+            } else {
+                context.scaleBy(x: CGFloat(width) / CGFloat(source.size.width),
+                                y: CGFloat(height) / CGFloat(source.size.height))
+                context.concatenate(source.transform)
+                context.interpolationQuality = tile.size == source.size ? .none : .high
+                context.setShouldAntialias(false)
+                context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            }
             context.flush()
             try Task.checkCancellation()
             let n = stride * height

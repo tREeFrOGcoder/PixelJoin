@@ -59,7 +59,7 @@ struct SettingsView: View {
                 }
                 Section {
                     Toggle("拖动吸附", isOn: $draft.snap)
-                } footer: { Text("长按照片，拖到另一张上松手交换。吸附开启后，靠近照片边缘也能选中。") }
+                } footer: { Text("长按照片，拖到另一张上松手交换。吸附开启后，靠近照片边缘也能选中，画布分隔线可吸附到等分点和邻边。") }
                 Section {
                     Picker("默认布局", selection: $draft.defaults.arrangement) {
                         ForEach(Arrangement.allCases, id: \.self) { Text($0.rawValue).tag($0) }
@@ -83,7 +83,7 @@ struct SettingsView: View {
                         Text("构图和轻裁在选入 6 张及以上时生效。").font(.caption).foregroundStyle(.secondary)
                         PosterControls(options: $draft.defaults, many: true)
                     } else {
-                        SpacingControls(options: $draft.defaults)
+                        SpacingControls(options: $draft.defaults, plan: try? CanvasPlan(model.photos.map(\.source.size), draft.defaults))
                     }
                     if !model.photos.isEmpty {
                         Button("保存当前排版为默认值") {
@@ -94,7 +94,7 @@ struct SettingsView: View {
                         Toggle("将默认排版应用到当前拼图", isOn: $applyLayout)
                     }
                 } header: { Text("新建拼图") } footer: {
-                    Text("等距开启时，调整任一滑杆会同步内外边距。画质和吸附保存后立即生效，默认排版用于下次选图。")
+                    Text("细、中、粗分别按成图短边的 0.5%、1%、2% 计算，选自定可指定像素。默认排版用于下次选图，单张照片的取景不保存为默认值。")
                 }
                 Section {
                     Button { about = true } label: { Label("使用说明与隐私", systemImage: "info.circle") }

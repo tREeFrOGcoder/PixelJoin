@@ -40,6 +40,7 @@ enum Arrangement: String, CaseIterable, Codable, Sendable {
     case editorial = "杂志封面", instant = "蓝调手账", postage = "海岛邮局", cinema = "宽银幕"
     case orbit = "星轨", arch = "日光拱廊", slash = "斜切", garden = "剪纸花园"
 
+    case canvas = "画布"
     case smart = "自适应", leadPhoto = "大主图", doubleColumn = "双栏长图"
 
     static let adaptive: [Self] = [.smart, .leadPhoto, .doubleColumn]
@@ -85,7 +86,9 @@ struct Options: Equatable, Codable, Sendable {
     var wholePhotos: Bool?
     var lettering: Bool?
     var composition: PhotoComposition?
-    var spacing: Int { min(256, max(0, gap)) }
+    var board: Board?
+    var gapStyle: GapStyle?
+    var spacing: Int { gapStyle == nil ? min(256, max(0, gap)) : max(0, gap) }
     var margin: Int { linked ? spacing : min(256, max(0, outer)) }
 
     mutating func linkSpacing() {
@@ -107,7 +110,7 @@ struct Options: Equatable, Codable, Sendable {
         case .film: return .black
         case .print: return .sand
         case .offset, .steps: return .sage
-        case .smart, .leadPhoto, .doubleColumn, .focus, .cover, .wings, .spread, .triple, .diagonal, .wall: return .white
+        case .canvas, .smart, .leadPhoto, .doubleColumn, .focus, .cover, .wings, .spread, .triple, .diagonal, .wall: return .white
         default: return .clear
         }
     }
@@ -120,6 +123,7 @@ struct CanvasPlan: Sendable {
         let index: Int
         let x: Int, y: Int
         let size: Pixels
+        var crop: Framing?
     }
     struct Band: Sendable {
         let start: Int
@@ -134,6 +138,8 @@ struct CanvasPlan: Sendable {
     let bands: [Band]
     let marks: [Mark]
     var poster: Poster?
+    var gap = 0
+    var margin = 0
     var limited = false
     var encoding = Encoding()
     var tiles: [Tile] { bands.flatMap(\.tiles) }
@@ -146,22 +152,43 @@ struct CanvasPlan: Sendable {
     }
 
     init(_ sizes: [Pixels], _ options: Options) throws {
+        // Measure the exported short edge after fitting and codec caps. A seam
+        // itself may change the canvas, so refine to integer-pixel convergence.
+        var resolved = options
+        if let style = options.gapStyle {
+            resolved.gap = 0
+            for _ in 0..<6 {
+                let probe = try Self(sizes, resolved: resolved)
+                let next = style.pixels(for: probe.size)
+                if next == resolved.gap { self = probe; return }
+                resolved.gap = next
+            }
+        }
+        try self.init(sizes, resolved: resolved)
+    }
+
+    private init(_ sizes: [Pixels], resolved options: Options) throws {
         guard (1...Self.limit).contains(sizes.count) else { throw JoinError.count }
         try sizes.forEach { try $0.validate() }
         let w = sizes.map(\.width).max()!, h = sizes.map(\.height).max()!
         let reference = max(w, h)
         // Solve once. Pixel-limit search must not repeatedly select a different layout.
         let mode = options.arrangement
+        let board = mode == .canvas
+            ? (options.board?.checked(for: sizes) ?? Board(sizes: sizes, ratio: Board.suggested(sizes))) : nil
         let adaptive = Arrangement.adaptive.contains(mode)
         let photoLayout = adaptive ? PhotoLayout.choose(sizes, mode: mode, target: nil, gap: Double(options.spacing)) : nil
         let design = mode.isPoster && sizes.count >= 6 ? PhotoDesign(sizes, options) : nil
         func layout(_ side: Int) -> Self {
             var plan = position(side)
             plan.encoding = options.encoding
+            plan.gap = options.spacing
+            plan.margin = options.margin
             return plan
         }
         func position(_ side: Int) -> Self {
             let factor = Double(side) / Double(reference)
+            if let board { return board.plan(sizes, options, scale: factor) }
             let width = max(1, Int((Double(w) * factor).rounded()))
             let height = max(1, Int((Double(h) * factor).rounded()))
             if let photoLayout { return photoLayout.plan(options, sizes: sizes, side: side) }

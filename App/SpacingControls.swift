@@ -3,7 +3,43 @@ import SwiftUI
 struct SpacingControls: View {
     @Binding var options: Options
 
+    var plan: CanvasPlan?
+
     var body: some View {
+        VStack(spacing: 5) {
+            Picker("间距", selection: Binding(get: { options.gapStyle }, set: { style in
+                if let style {
+                    options.gapStyle = style
+                    options.linked = true
+                } else {
+                    options.gap = min(256, plan?.gap ?? options.gapStyle?.pixels(for: Pixels(width: 2000, height: 2000)) ?? 0)
+                    options.outer = min(256, plan?.margin ?? options.gap)
+                    options.gapStyle = nil
+                }
+            })) {
+                ForEach(GapStyle.allCases, id: \.self) { Text($0.rawValue).tag(Optional($0)) }
+                Text("自定").tag(GapStyle?.none)
+            }.pickerStyle(.segmented).accessibilityIdentifier("spacingPresets")
+            if let style = options.gapStyle {
+                HStack {
+                    Text("短边 \(style.percent)%").monospacedDigit()
+                    if let plan { Text("· \(plan.gap) px").monospacedDigit() }
+                    Spacer()
+                    Button {
+                        options.linked.toggle()
+                        options.outer = 0
+                    } label: {
+                        Label(options.linked ? "外框等宽" : (options.outer == 0 ? "无外框" : "外框 \(options.outer) px"),
+                              systemImage: options.linked ? "checkmark.square.fill" : "square")
+                    }.buttonStyle(.borderless).foregroundStyle(Color.pine)
+                }.font(.caption.weight(.medium)).foregroundStyle(.secondary).frame(minHeight: 34)
+            } else {
+                advanced
+            }
+        }
+    }
+
+    private var advanced: some View {
         HStack(spacing: 12) {
             VStack(spacing: 0) {
                 row("内间距", outside: false)
@@ -47,6 +83,7 @@ struct PosterControls: View {
     @Binding var options: Options
 
     var many = false
+    var margin: Int?
 
     var body: some View {
         if many {
@@ -103,7 +140,13 @@ struct PosterControls: View {
                     }
                 }
             } label: {
-                Text("外框 \(options.margin) px").font(.caption.monospacedDigit())
+                Group {
+                    if let style = options.gapStyle, options.linked, margin == nil {
+                        Text("外框 · \(style.rawValue)")
+                    } else {
+                        Text("外框 \(margin ?? options.margin) px")
+                    }
+                }.font(.caption.monospacedDigit())
             }.fixedSize()
         }
     }

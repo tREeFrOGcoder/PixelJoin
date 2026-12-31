@@ -272,3 +272,29 @@ extension JoinTests {
         XCTAssertLessThan(try XCTUnwrap(sizes[.balanced]), try XCTUnwrap(sizes[.original]))
     }
 }
+extension JoinTests {
+    func testBoardExifRotationPanAndZoomPixels() throws {
+        // Four quadrants survive both the EXIF and the user's clockwise rotation.
+        var values = [UInt8]()
+        for y in 0..<80 {
+            for x in 0..<80 { values.append(UInt8(20 + (y/40)*100 + (x/40)*50)) }
+        }
+        for orientation in [1, 6] {
+            let image = try fixture(values, width: 80, orientation: orientation, format: .tiff)
+            var board = Board(sizes: [image.size], ratio: BoardRatio(1,1))
+            var expected = orientation == 1 ? [20,70,120,170] : [120,20,170,70]
+            for turns in 0...3 {
+                board.crops = [Framing(turns: turns)]
+                let inputs = Options(arrangement: .canvas, board: board)
+                let data = try read(export([image], inputs))
+                let offsets: [Int] = [1620, 1660, 4820, 4860]
+                let result = offsets.map { Int(data[$0*4]) }
+                XCTAssertEqual(result, expected)
+                board.crops = [Framing(turns: turns,zoom: 2,x:1,y:0)]
+                let close = try read(export([image], Options(arrangement:.canvas,board:board)))
+                XCTAssertEqual(Int(close[40*81*4]),expected[1])
+                expected = [expected[2],expected[0],expected[3],expected[1]]
+            }
+        }
+    }
+}

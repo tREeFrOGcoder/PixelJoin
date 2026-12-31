@@ -10,12 +10,16 @@ final class CanvasTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["sample"].waitForExistence(timeout: 15))
         app.buttons["sample"].tap()
-        XCTAssertTrue(app.staticTexts["1616 × 1216 px"].waitForExistence(timeout: 12))
+        XCTAssertTrue(app.staticTexts["1618 × 1218 px"].waitForExistence(timeout: 12))
         return app
     }
 
     func testInnerAndOuterCanBeLinkedAndEditedSeparately() {
         let app = openSample()
+        app.segmentedControls.buttons["自定"].tap()
+        app.buttons["linkSpacing"].tap()
+        app.buttons["gapValue"].tap()
+        app.buttons["16 px"].tap()
         let edge = app.buttons["marginValue"]
         XCTAssertTrue(edge.waitForExistence(timeout: 3))
         edge.tap()
@@ -47,7 +51,7 @@ final class CanvasTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-nine"]
         app.launch()
-        XCTAssertTrue(app.staticTexts["1350 × 1800 px"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["1378 × 1828 px"].waitForExistence(timeout: 15))
         let canvas = app.buttons["放大预览"]
         let left = CGVector(dx: 1.0/6, dy: 1.0/6), center = CGVector(dx: 0.5, dy: 1.0/6)
         let beforeLeft = try sample(canvas, at: left), beforeCenter = try sample(canvas, at: center)
@@ -66,11 +70,11 @@ final class CanvasTests: XCTestCase {
         let canvas = app.buttons["放大预览"]
         XCTAssertTrue(canvas.waitForExistence(timeout: 5))
         // The artwork has gradients. Sample the SAME local pixel in the two 800 x 600 tiles,
-        // after accounting for the 16 px gutter and letterboxing in the view.
+        // after accounting for the 6 px gutter and letterboxing in the view.
         let size = canvas.frame.size
-        let factor = min(size.width / 1616, size.height / 1216)
-        let a = CGVector(dx: 0.5 - 568 * factor / size.width, dy: 0.5 - 408 * factor / size.height)
-        let b = CGVector(dx: 0.5 + 248 * factor / size.width, dy: 0.5 + 208 * factor / size.height)
+        let factor = min(size.width / 1618, size.height / 1218)
+        let a = CGVector(dx: 0.5 - 563 * factor / size.width, dy: 0.5 - 403 * factor / size.height)
+        let b = CGVector(dx: 0.5 + 243 * factor / size.width, dy: 0.5 + 203 * factor / size.height)
         let first = try sample(canvas, at: a), last = try sample(canvas, at: b)
         XCTAssertNotEqual(first, last)
         canvas.coordinate(withNormalizedOffset: a).press(forDuration: 0.45,

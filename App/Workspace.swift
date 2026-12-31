@@ -70,7 +70,8 @@ struct ResultFile: Identifiable {
 }
 
 struct Preferences: Codable, Equatable {
-    var defaults = Options(linked: true)
+    var defaults = Options(linked: true, gapStyle: .thin)
+    var spacingVersion: Int? = 1
     var snap = true
     var smartStart: Bool?
     static let file = URL.applicationSupportDirectory.appendingPathComponent("Preferences-v1.json")
@@ -81,7 +82,16 @@ final class Workspace: ObservableObject {
     @Published private(set) var preferences = Preferences()
     @Published var showingSettings = false
     var snap: Bool { preferences.snap }
-    @Published var photos: [Photo] = []
+    @Published var photos: [Photo] = [] {
+        didSet {
+            // Crops follow photos on swaps, list moves and removals. Geometry
+            // stays with the slots unless the number of photos changes.
+            guard var board = options.board, !oldValue.isEmpty, !photos.isEmpty else { return }
+            let crops = Dictionary(uniqueKeysWithValues: oldValue.enumerated().map { ($0.element.id, board.crop(at: $0.offset)) })
+            board.crops = photos.map { crops[$0.id] ?? Framing() }
+            options.board = board
+        }
+    }
     @Published var options = Options()
     @Published var busy: String?
     @Published var progress = 0.0
@@ -95,6 +105,13 @@ final class Workspace: ObservableObject {
         if let data = try? Data(contentsOf: Preferences.file),
            let value = try? JSONDecoder().decode(Preferences.self, from: data) {
             preferences = value
+            if preferences.spacingVersion == nil {
+                // Only migrate the previous factory zero. Preserve custom pixel settings.
+                if value.defaults.linked && value.defaults.gap == 0 && value.defaults.outer == 0 {
+                    preferences.defaults.gapStyle = .thin
+                }
+                preferences.spacingVersion = 1
+            }
         }
         options = preferences.defaults
         // One window on iPhone. Clear interrupted imports/exports from the previous session.
@@ -104,6 +121,8 @@ final class Workspace: ObservableObject {
     }
 
     func apply(_ value: Preferences, includeLayout: Bool) throws {
+        var value = value
+        value.defaults.board?.crops = []
         let folder = Preferences.file.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try JSONEncoder().encode(value).write(to: Preferences.file, options: .atomic)
@@ -123,6 +142,14 @@ final class Workspace: ObservableObject {
         for i in offsets { try? FileManager.default.removeItem(at: photos[i].source.url) }
         photos.remove(atOffsets: offsets)
         if photos.isEmpty { options = preferences.defaults }
+        else { prepareBoard() }
+    }
+
+    private func prepareBoard() {
+        guard options.arrangement == .canvas || options.board != nil else { return }
+        let sizes = photos.map(\.source.size)
+        guard !sizes.isEmpty else { return }
+        options.board = options.board?.checked(for: sizes) ?? Board(sizes: sizes, ratio: Board.suggested(sizes))
     }
 
     func cancel() { job?.cancel() }
@@ -142,7 +169,7 @@ final class Workspace: ObservableObject {
         let initial = photos.isEmpty && options.arrangement == .down && options.sizing == .aligned
         busy = "正在读取图片"
         job = Task {
-            defer { finish() }
+            defer { prepareBoard(); finish() }
             var failures = 0
             var firstFailure = ""
             for i in 0..<count {
@@ -194,12 +221,14 @@ final class Workspace: ObservableObject {
 
     func sample() {
         guard photos.isEmpty, busy == nil else { return }
-        options = Options(arrangement: .grid, gap: 16, encoding: preferences.defaults.encoding)
+        let prefs = preferences.defaults
+        options = Options(arrangement: .grid, gap: prefs.gap, linked: prefs.linked,
+                          outer: prefs.outer, encoding: prefs.encoding, gapStyle: prefs.gapStyle)
         var total = 4
         #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.arguments.contains("-nine") {
             total = 9
-            options = Options(encoding: preferences.defaults.encoding)
+            options.arrangement = .down
         }
         #endif
         let nine = total == 9

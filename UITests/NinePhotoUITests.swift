@@ -8,13 +8,13 @@ final class NinePhotoUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-nine"]
         app.launch()
-        XCTAssertTrue(app.staticTexts["1350 × 1800 px"].waitForExistence(timeout: 18))
+        XCTAssertTrue(app.staticTexts["1378 × 1828 px"].waitForExistence(timeout: 18))
         let templates = app.buttons["templates"]
         templates.tap()
         XCTAssertTrue(app.buttons["choice-双栏长图"].waitForExistence(timeout: 6))
         app.buttons["choice-双栏长图"].tap()
         app.buttons["取消"].tap()
-        XCTAssertTrue(app.staticTexts["1350 × 1800 px"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["1378 × 1828 px"].waitForExistence(timeout: 6))
         templates.tap()
         app.segmentedControls.buttons["设计款"].tap()
         app.buttons["choice-蓝调手账"].tap()

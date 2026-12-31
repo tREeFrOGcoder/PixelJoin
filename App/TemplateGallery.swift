@@ -28,7 +28,7 @@ struct TemplateGallery: View {
     init(model: Workspace) {
         self.model = model
         let mode = model.options.arrangement
-        let start: Arrangement = mode.creative ? mode : model.photos.count >= 6 ? .smart : .editorial
+        let start: Arrangement = mode.creative && mode != .canvas ? mode : model.photos.count >= 6 ? .smart : .editorial
         _selected = State(initialValue: start)
         _section = State(initialValue: Arrangement.adaptive.contains(start) ? .adaptive :
                          start.isPoster ? .posters : Arrangement.featured.contains(start) ? .featured : .classics)

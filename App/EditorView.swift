@@ -9,6 +9,10 @@ struct EditorView: View {
     @Binding var fullScreen: Bool
 
     @State private var templates = false
+    @State private var boardEditor = false
+    #if DEBUG && targetEnvironment(simulator)
+    @State private var openedDemo = false
+    #endif
     @State private var adjusting = false
     private var many: Bool { model.photos.count >= 6 }
     private var mode: Arrangement { model.options.arrangement }
@@ -44,10 +48,16 @@ struct EditorView: View {
                 }.foregroundStyle(mode == item ? Color.pine : Color.secondary)
             }
             Divider().frame(height: 18)
+            Button { boardEditor = true } label: {
+                Label("画布", systemImage: "rectangle.split.2x2")
+                    .fontWeight(.bold).frame(minWidth: 66, minHeight: 38)
+                    .background(Color.pine.opacity(mode == .canvas ? 0.17 : 0.06), in: .rect(cornerRadius: 10))
+            }.accessibilityIdentifier("boardEditor")
             Button { templates = true } label: {
-                Label(mode.creative ? mode.rawValue : "模板", systemImage: "square.grid.3x2.fill")
-                    .fontWeight(.semibold).frame(minWidth: mode.isPoster ? 113 : 84, minHeight: 36)
-                    .background(mode.creative ? Color.pine.opacity(0.15) : .clear, in: .rect(cornerRadius: 10))
+                let active = mode.creative && mode != .canvas
+                Text(active ? mode.rawValue : "模板")
+                    .fontWeight(.semibold).frame(minWidth: active ? 74 : 50, minHeight: 38)
+                    .background(active ? Color.pine.opacity(0.15) : .clear, in: .rect(cornerRadius: 10))
             }.accessibilityIdentifier("templates")
         }
     }
@@ -60,9 +70,13 @@ struct EditorView: View {
                 compactEditor(proxy)
             }
         }
+        .fullScreenCover(isPresented: $boardEditor) { BoardEditor(model: model) }
         .sheet(isPresented: $templates) { TemplateGallery(model: model) }
         #if DEBUG && targetEnvironment(simulator)
-        .onAppear {
+        .onChange(of: model.busy, initial: true) { _, busy in
+            guard !openedDemo, busy == nil, !model.photos.isEmpty else { return }
+            openedDemo = true
+            if ProcessInfo.processInfo.arguments.contains("-board") { boardEditor = true }
             if ProcessInfo.processInfo.arguments.contains("-templates") { templates = true }
         }
         #endif
@@ -96,9 +110,9 @@ struct EditorView: View {
                     .disabled(model.photos.count <= 2)
             }
             if mode.isPoster {
-                PosterControls(options: $model.options, many: many)
+                PosterControls(options: $model.options, many: many, margin: plan.margin)
             } else {
-                SpacingControls(options: $model.options)
+                SpacingControls(options: $model.options, plan: plan)
             }
             HStack {
                 Menu {
@@ -113,6 +127,7 @@ struct EditorView: View {
                 Spacer()
                 if mode.creative || (model.options.aligned && mode != .grid) {
                     Text(mode == .film || mode == .print ? "间距按装饰框边缘计算" :
+                         mode == .canvas ? "点「画布」调分格和取景" :
                          mode.isPoster ? "自带装帧 · 可另加外框" :
                          Arrangement.adaptive.contains(mode) ? "整图 · 等比排版" : mode.creative ? "创意模板" : "等比缩放")
                         .font(.caption).foregroundStyle(.secondary)
@@ -141,8 +156,17 @@ struct EditorView: View {
 
     private var multiEditor: some View {
         VStack(spacing: 9) {
-            PhotoViewport(size: plan.size) {
-                InteractiveCanvas(model: model, plan: plan) { fullScreen = true }
+            Group {
+                if mode == .canvas {
+                    // A chosen aspect should remain visible edge to edge on return.
+                    InteractiveCanvas(model: model, plan: plan) { fullScreen = true }
+                        .aspectRatio(CGFloat(plan.size.width)/CGFloat(plan.size.height), contentMode: .fit)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    PhotoViewport(size: plan.size) {
+                        InteractiveCanvas(model: model, plan: plan) { fullScreen = true }
+                    }
+                }
             }
             .frame(minHeight: 102)
             .clipped()
@@ -288,7 +312,18 @@ struct Composition: View {
             for band in plan.bands {
                 for tile in band.tiles where photos.indices.contains(tile.index) {
                     let rect = fit.frame(tile)
-                    context.draw(Image(uiImage: photos[tile.index].thumbnail), in: rect)
+                    let photo = photos[tile.index]
+                    if let crop = tile.crop, let image = photo.thumbnail.cgImage {
+                        context.withCGContext { c in
+                            c.saveGState()
+                            c.translateBy(x: rect.minX, y: rect.maxY)
+                            c.scaleBy(x: 1, y: -1)
+                            crop.paint(image, size: photo.source.size, transform: .identity, in: rect.size, context: c)
+                            c.restoreGState()
+                        }
+                    } else {
+                        context.draw(Image(uiImage: photo.thumbnail), in: rect)
+                    }
                 }
             }
         }.shadow(color: .black.opacity(0.15), radius: 6, y: 3)

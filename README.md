@@ -1,14 +1,43 @@
 # PixelJoin · 原像拼图
 
-iPhone 上的本地拼图工具。选照片、挑布局、长按拖换，选择 PNG、HEIC 或 JPEG，比较成片的真实体积与像素细节。无需账户，无水印。
+iPhone 上的本地拼图工具。按照片比例自动排版，也可以锁定画幅、拖动分隔线、单独取景。选择 PNG、HEIC 或 JPEG，比较成片的真实体积与像素细节。无需账户，无水印。
 
-A native SwiftUI collage editor for iPhone. Match widths or heights automatically, keep original pixel sizes, or choose from 22 creative layouts. For larger sets, preview a photo-aware mosaic, a lead photo composition or a two-column scroll. Drag photos to swap positions. Compare the actual PNG, HEIC and JPEG files at 100% to 400% magnification. Processing stays on device. The interface is in Simplified Chinese.
+A native SwiftUI collage editor for iPhone. Match widths or heights automatically, keep original pixel sizes, choose from 22 creative layouts or edit a fixed-aspect canvas. Drag a shared edge to resize neighboring frames, then pan, zoom or rotate each photo. For larger sets, preview a photo-aware mosaic, a lead photo composition or a two-column scroll. Drag photos to swap positions. Compare the actual PNG, HEIC and JPEG files at 100% to 400% magnification. Processing stays on device. The interface is in Simplified Chinese.
 
 <p align="center">
   <img src="docs/nine.png" alt="九张竖图自动对齐" width="30%">
-  <img src="docs/gallery.png" alt="模板的大图预览与横向选择栏" width="30%">
+  <img src="docs/board.png" alt="画布错行排版及画幅选择" width="30%">
+  <img src="docs/divider.png" alt="手动放大中心格，右侧自动收窄" width="30%">
+</p>
+
+## 画布
+
+在编辑页点「画布」。先选画幅，再点下方的小图换排法。比如九张竖图都想看清楚，可以试 **3:4 → 错行** 或 **16:9 → 少裁**。要给九张照片相同的面积，选「等面积」。
+
+| 操作 | 效果 |
+| --- | --- |
+| 排版 | 提供 8 个常用比例。横滑至「自定」可填写 1 至 100 的整数宽高，比例范围为 1∶3 至 3∶1。外框计入最终比例。点右上方的锁，可在换画幅时保留分格关系。 |
+| 等面积 | 试算不同的行列、区域分割和照片比例，兼顾整体与单张裁切。每张分得相同的画布面积，实际图像面积还受间距与像素取整影响。 |
+| 少裁、错行、错列、回旋、环抱 | 根据输入选择适用的方案。自动微调时，每格分得的面积在平均值的 82% 至 118% 之间。少裁优先改善裁得最多的照片。 |
+| 分格 | 点照片，拖动白色把手。局部联动只跟随相接的边，整线联动可跨过十字交点。吸附支持中线、三分线、邻边和相邻格均分点。拖动时每格至少保有平均面积的一半。 |
+| 取景 | 单指平移、双指放大至 4 倍、每次顺时针转 90°。可切换整图或铺满。点「放大看」可单独查看一个格子，点左右箭头逐张调整。放大编辑视图不改变导出取景。 |
+| 交换、还原 | 长按拖到另一张，取景跟随照片。可在本次画布编辑中撤销、重做，或重新等分。点「应用」返回，点「取消」放弃本轮修改。增减照片会重新分格。 |
+
+<p align="center">
+  <img src="docs/wide.png" alt="九张竖图在 16 比 9 横幅内分成四张和五张两排" width="30%">
+  <img src="docs/settings.png" alt="默认间距及画质" width="30%">
   <img src="docs/comparison.png" alt="三种文件的实际大小和原像素对照" width="30%">
 </p>
+
+[九图测试](Tests/BoardTests.swift) 使用九张 480 × 640 竖图，固定 16∶9、细间距、默认铺满，按实际输出格子与原图的相交面积计算可见比例。该指标描述裁切程度，与压缩画质无关。换用其他尺寸、比例、间距或手动取景会改变结果。
+
+| 分格 | 平均可见 | 最低可见 |
+| --- | ---: | ---: |
+| 等面积 | 80.5% | 74.7% |
+| 少裁 | 93.7% | 87.6% |
+| 整图取景 | 100% | 100%，框内可能留白 |
+
+交互参考了 [BeFunky 的联动分格](https://support.befunky.com/hc/en-us/articles/360038226132-Adjusting-Cell-Size) 和 [Apple Freeform 的对齐参考线](https://support.apple.com/en-md/guide/iphone/iphe7f70fba4/ios)。[分格算法](App/Engine/Board.swift) 和[取景绘制](App/Engine/Framing.swift) 在本机运行。
 
 ## 照片多时怎么拼
 
@@ -52,7 +81,8 @@ A native SwiftUI collage editor for iPhone. Match widths or heights automaticall
 两张竖图分别为 1512 × 2016 和 3024 × 4032 时，零间距竖拼的高清对齐结果是 **3024 × 8064**。原尺寸模式输出 **3024 × 6048**，窄图两侧可以留白。放大小图只能插值，无法恢复拍摄时未记录的细节。
 
 - 点「试试示例」可以先用内置插画体验。在画布或放大预览中长按图片，拖到高亮目标上松手即可交换，拖出画布取消。点缩略图仍可按序号排序或移除。
-- 内间距和外边距都按最终导出像素计算，点数值可选常用值。「等距」会同步两者，「独立」可单独调整。模板不叠加隐藏间距。胶片齿孔和相纸白边是图框装饰，间距以框边为准。错位、居中或不同宽高比产生的留白属于构图。
+- 普通布局和画布默认「细」，内外等宽。细、中、粗按最终导出短边的 0.5%、1%、2% 四舍五入。例如短边 2,000 和 4,000 像素的图片，细间距分别为 10 和 20 像素。可关闭外框，选「无」实现无缝拼接。设置中可保存默认值。
+- 选择「自定」可按 0 至 256 像素分别调内外间距，点数值可选常用值。「等距」会同步两者，「独立」可单独调整。模板不叠加隐藏间距。胶片齿孔和相纸白边是图框装饰，间距以框边为准。错位、居中或不同宽高比产生的留白属于构图。
 - 点「模板」直接比较当前照片的排版。自动底色会跟随模板变化，也可手动选透明、白、黑、暖沙或薄荷。
 - 导出后选择「保存到相册」「存到文件」或分享。某些相册或聊天软件会限制超长图片或转码，建议用「存到文件」保留原导出文件。关闭结果页前请先保存。
 
