@@ -8,12 +8,13 @@ extension CanvasPlan {
         let ratios = sizes.map { Double($0.width) / Double($0.height) }
         let count = sizes.count
         let columns = min(count, (mode == .print || mode == .film) && count >= 5 ? 3 : 2)
-        let bodyWidth = max(120, width * columns)
-        let gap = min(256, max(0, options.gap))
-        let unit = max(2, min(height / 12, bodyWidth / 36))
-        let space = min(bodyWidth / 12, max(2, unit / 2) + gap)
-        let edge = (mode == .offset || mode == .print ? 2 * unit : 0)
-            + (options.border ? gap : 0)
+        let space = options.spacing
+        let edge = options.margin
+        // Gutters are absolute pixels. Allocate them before dividing the remaining image area.
+        let baseWidth = max(120, width * columns)
+        let unit = max(2, min(height / 12, baseWidth / 36))
+        let maxAcross = mode == .cover ? min(3, count) : columns
+        let bodyWidth = baseWidth + (maxAcross - 1) * space
         let fullWidth = bodyWidth + edge * 2
         var sections: [Band] = []
         var marks: [Mark] = []
@@ -48,9 +49,11 @@ extension CanvasPlan {
                 let ideal = (Double(bodyWidth - space) * fraction - Double(seams) * ratio) / (ratio * sum + fraction)
                 let right = min(bodyWidth - space - 1, pixels(ideal))
                 let left = bodyWidth - space - right
-                let heights = stack.map { pixels(Double(right) / ratios[$0]) }
-                let sideHeight = heights.reduce(0, +) + seams
-                let heroHeight = pixels(Double(left) / ratio)
+                // Round the shared edge once. Distribute residual pixels across the stack,
+                // otherwise the two columns can have different top/bottom margins.
+                let heroHeight = max(seams + stack.count, pixels(Double(left) / ratio))
+                let sideHeight = n == 2 ? pixels(Double(right) / ratios[cursor + 1]) : heroHeight
+                let heights = Self.divide(sideHeight - seams, weights: stack.map { 1 / ratios[$0] })
                 let reverse = sections.count % 2 != 0
                 tile(cursor, x: reverse ? right + space : 0, y: max(0, (sideHeight - heroHeight) / 2),
                      w: left, h: heroHeight)
@@ -62,7 +65,7 @@ extension CanvasPlan {
                 }
             } else if mode == .print {
                 // A wide lower margin gives each photograph a physical print border.
-                let slot = (bodyWidth - (columns - 1) * space) / columns
+                let slot = baseWidth / columns
                 let inset = max(2, slot / 23)
                 let imageWidth = slot - 2 * inset
                 let heights = indices.map { pixels(Double(imageWidth) / ratios[$0]) }
@@ -86,15 +89,12 @@ extension CanvasPlan {
                 let imageHeight = pixels(Double(span) / sum)
                 let lift = stepped && n > 1 ? max(1, imageHeight / 5) : 0
                 let rail = film ? max(5, unit * 2) : 0
-                var taken = 0
-                var weight = 0.0
+                let widths = Self.divide(span, weights: indices.map { ratios[$0] })
+                var x = side + (available - span) / 2
                 for (j, i) in indices.enumerated() {
-                    weight += ratios[i]
-                    let end = min(span - (n-j-1), max(taken + 1, pixels(Double(span) * weight / sum)))
-                    let x = side + (available - span) / 2 + taken + j * space
                     let y = rail + (j == sections.count % 2 ? 0 : lift)
-                    tile(i, x: x, y: y, w: end - taken, h: imageHeight)
-                    taken = end
+                    tile(i, x: x, y: y, w: widths[j], h: imageHeight)
+                    x += widths[j] + space
                 }
                 if film {
                     bandHeight = 2 * rail + imageHeight
@@ -114,8 +114,22 @@ extension CanvasPlan {
             sections.append(Band(start: top, height: bandHeight, tiles: tiles))
             cursor += n
             top += bandHeight
-            if cursor < count { top += mode == .film ? gap : space }
+            if cursor < count { top += space }
         }
         return Self(size: Pixels(width: fullWidth, height: top + edge), bands: sections, marks: marks)
+    }
+
+    /// Rounding each boundary, rather than each size, gives an exact sum even at odd widths.
+    static func divide(_ length: Int, weights: [Double]) -> [Int] {
+        let total = weights.reduce(0, +)
+        var cumulative = 0.0
+        var start = 0
+        return weights.enumerated().map { index, weight in
+            cumulative += weight
+            let remaining = weights.count - index - 1
+            let end = min(length - remaining, max(start + 1, Int((Double(length) * cumulative / total).rounded())))
+            defer { start = end }
+            return end - start
+        }
     }
 }

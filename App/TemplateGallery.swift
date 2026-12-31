@@ -11,15 +11,29 @@ struct TemplateGallery: View {
     @ObservedObject var model: Workspace
     @Environment(\.dismiss) private var dismiss
 
-    private let choices: [Arrangement] = [.focus, .cover, .offset, .film, .print, .grid]
+    @State private var showFeatured: Bool
+    init(model: Workspace) {
+        self.model = model
+        let mode = model.options.arrangement
+        _showFeatured = State(initialValue: !mode.creative || Arrangement.featured.contains(mode))
+    }
+
+    private var choices: [Arrangement] {
+        showFeatured ? Arrangement.featured : [.focus, .cover, .offset, .film, .print, .grid]
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    Text("用你的照片预览。主次与画报以第一张作为主图。")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 15) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Picker("模板分类", selection: $showFeatured) {
+                        Text("多张主图").tag(true)
+                        Text("经典模板").tag(false)
+                    }.pickerStyle(.segmented)
+                    Text(showFeatured ? "前两三张优先放大。选好模板后，长按照片换位。"
+                                      : "主次与画报突出第一张，胶片和相纸保留装饰框。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
                         ForEach(choices, id: \.self) { arrangement in
                             card(arrangement)
                         }
@@ -48,7 +62,7 @@ struct TemplateGallery: View {
             } label: {
                 VStack(spacing: 10) {
                     Composition(photos: model.photos, plan: layout, paper: options.background)
-                        .aspectRatio(1, contentMode: .fit).padding(7)
+                        .aspectRatio(1.20, contentMode: .fit).padding(6)
                     HStack {
                         Text(arrangement.rawValue).font(.subheadline.weight(.semibold))
                         Spacer()

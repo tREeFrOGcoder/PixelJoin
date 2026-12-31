@@ -71,7 +71,7 @@ final class JoinTests: XCTestCase {
     func testGridWithOddGapsAndEmptyCell() throws {
         let a = try fixture([1, 2, 3, 4], width: 2), b = try fixture([5, 6, 7], width: 1)
         let c = try fixture([8, 9, 10], width: 3)
-        let url = try export([a, b, c], Options(arrangement: .grid, placement: .end, gap: 1, border: true, sizing: .original))
+        let url = try export([a, b, c], Options(arrangement: .grid, placement: .end, gap: 1, linked: true, sizing: .original))
         XCTAssertEqual(try Source(url).size, Pixels(width: 7, height: 7))
         let pixels = try read(url)
         let expected: [Int: UInt8] = [12:5, 16:1, 17:2, 19:6, 23:3, 24:4, 26:7, 36:8, 37:9, 38:10]
@@ -176,9 +176,9 @@ extension JoinTests {
         for n in 1...CanvasPlan.limit {
             let sizes = (0..<n).map { shapes[$0 % shapes.count] }
             for arrangement in Arrangement.allCases {
-                let plan = try CanvasPlan(sizes, Options(arrangement: arrangement, gap: 12, border: true))
+                let plan = try CanvasPlan(sizes, Options(arrangement: arrangement, gap: 12, linked: true))
                 XCTAssertTrue(plan.fits)
-                XCTAssertEqual(plan.tiles.map(\.index), Array(0..<n))
+                XCTAssertEqual(plan.tiles.map(\.index).sorted(), Array(0..<n))
                 for mark in plan.marks {
                     XCTAssertGreaterThanOrEqual(min(mark.x, mark.y), 0)
                     XCTAssertLessThanOrEqual(mark.x + mark.width, plan.size.width)
@@ -212,5 +212,62 @@ extension JoinTests {
                 XCTAssertEqual(data[4*center], colors[tile.index], mode.rawValue)
             }
         }
+    }
+}
+
+extension JoinTests {
+    func testExportedFocusSeamsAreExactlyTheSelectedWidth() throws {
+        let images = try [UInt8(25), 70, 120].map { try fixture(Array(repeating: $0, count: 12000), width: 100) }
+        for gap in [0, 7] {
+            let url = try export(images, Options(arrangement: .focus, gap: gap, linked: true, paper: .white))
+            let size = try Source(url).size
+            let pixels = try read(url)
+            let row = (0..<size.width).map { pixels[4 * (size.width * (gap + 6) + $0)] }
+            XCTAssertEqual(row.filter { $0 == 255 }.count, 3 * gap, "left + seam + right")
+            let col = (0..<size.height).map { pixels[4 * ($0 * size.width + size.width - gap - 4)] }
+            XCTAssertEqual(col.filter { $0 == 255 }.count, 3 * gap, "top + seam + bottom")
+        }
+    }
+}
+
+extension JoinTests {
+    func testJpegFileIsEncodedAsJpegAndBakesInTheBackground() throws {
+        let path = work.appendingPathComponent("compact.jpg")
+        let image = try fixture(Array(repeating: 0, count: 1024), width: 32, alpha: 0)
+        try Composer.export([image], options: Options(), to: path)
+        let source = try XCTUnwrap(CGImageSourceCreateWithURL(path as CFURL, nil))
+        XCTAssertEqual(CGImageSourceGetType(source) as String?, UTType.jpeg.identifier)
+        XCTAssertEqual(try read(path).prefix(4).map(Int.init), [255,255,255,255])
+    }
+}
+
+extension JoinTests {
+    func testQualityPresetsOnSameGeneratedSource() throws {
+        var seed: UInt32 = 93
+        let width = 2048
+        let texture: [UInt8] = (0..<(width * 256)).map { i in
+            seed = seed &* 1_664_525 &+ 1_013_904_223
+            let grain = Int(seed >> 26)
+            return UInt8((i / width + (i % width) / 16 + grain) % 256)
+        }
+        let image = try fixture(texture, width: width)
+        var sizes: [QualityPreset: Int] = [:]
+        for mode in QualityPreset.allCases {
+            var options = Options()
+            options.encoding = Encoding(preset: mode, customQuality: 86, customEdge: 1024)
+            let url = work.appendingPathComponent("test-\(mode.rawValue)." + options.encoding.suffix)
+            try Composer.export([image], options: options, to: url)
+            let source = try Source(url)
+            let bytes = try Data(contentsOf: url).count
+            print("Encoding sample \(mode.rawValue) \(source.size.label) \(bytes) bytes")
+            sizes[mode] = bytes
+            XCTAssertEqual(source.size, mode == .custom ? Pixels(width: 1024, height: 128) : Pixels(width: width, height: 256))
+            let type = CGImageSourceGetType(try XCTUnwrap(CGImageSourceCreateWithURL(url as CFURL, nil)))
+            XCTAssertEqual(type as String?, mode == .original ? UTType.png.identifier : UTType.jpeg.identifier)
+            let decoded = try read(url)
+            XCTAssertLessThan(decoded[0], 85, "JPEG rows should not be flipped")
+        }
+        XCTAssertLessThan(try XCTUnwrap(sizes[.compact]), try XCTUnwrap(sizes[.balanced]))
+        XCTAssertLessThan(try XCTUnwrap(sizes[.balanced]), try XCTUnwrap(sizes[.original]))
     }
 }

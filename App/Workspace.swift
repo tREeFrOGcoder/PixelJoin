@@ -59,10 +59,20 @@ struct ResultFile: Identifiable {
     let url: URL
     let size: Pixels
     let bytes: Int64
+    let format: String
+}
+
+struct Preferences: Codable, Equatable {
+    var defaults = Options(linked: true)
+    var snap = true
+    static let file = URL.applicationSupportDirectory.appendingPathComponent("Preferences-v1.json")
 }
 
 @MainActor
 final class Workspace: ObservableObject {
+    @Published private(set) var preferences = Preferences()
+    @Published var showingSettings = false
+    var snap: Bool { preferences.snap }
     @Published var photos: [Photo] = []
     @Published var options = Options()
     @Published var busy: String?
@@ -73,9 +83,26 @@ final class Workspace: ObservableObject {
     private var lastOutput: URL?
 
     init() {
+        if let data = try? Data(contentsOf: Preferences.file),
+           let value = try? JSONDecoder().decode(Preferences.self, from: data) {
+            preferences = value
+        }
+        options = preferences.defaults
         // One window on iPhone. Clear interrupted imports/exports from the previous session.
         if FileManager.default.fileExists(atPath: Scratch.root.path) {
             try? FileManager.default.removeItem(at: Scratch.root)
+        }
+    }
+
+    func apply(_ value: Preferences, includeLayout: Bool) throws {
+        let folder = Preferences.file.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try JSONEncoder().encode(value).write(to: Preferences.file, options: .atomic)
+        preferences = value
+        if photos.isEmpty || includeLayout {
+            options = value.defaults
+        } else {
+            options.encoding = value.defaults.encoding
         }
     }
 
@@ -86,7 +113,7 @@ final class Workspace: ObservableObject {
     func remove(at offsets: IndexSet) {
         for i in offsets { try? FileManager.default.removeItem(at: photos[i].source.url) }
         photos.remove(atOffsets: offsets)
-        if photos.isEmpty { options = Options() }
+        if photos.isEmpty { options = preferences.defaults }
     }
 
     func cancel() { job?.cancel() }
@@ -153,7 +180,7 @@ final class Workspace: ObservableObject {
 
     func sample() {
         guard photos.isEmpty, busy == nil else { return }
-        options = Options(arrangement: .grid, gap: 16)
+        options = Options(arrangement: .grid, gap: 16, encoding: preferences.defaults.encoding)
         load(count: 4) { i in
             try await Task.detached(priority: .userInitiated) {
                 try Scratch.prepare()
@@ -175,8 +202,8 @@ final class Workspace: ObservableObject {
         guard plan.fits else { message = JoinError.oversizedOutput.localizedDescription; return }
         let inputs = photos.map(\.source)
         let settings = options
-        let url = Scratch.root.appendingPathComponent("PixelJoin-\(UUID().uuidString.prefix(8)).png")
-        busy = "正在生成 PNG"
+        let url = Scratch.root.appendingPathComponent("PixelJoin-\(UUID().uuidString.prefix(8)).\(settings.encoding.suffix)")
+        busy = "正在生成 \(settings.encoding.name)"
         job = Task {
             defer { finish() }
             let worker = Task.detached(priority: .userInitiated) { [self] in
@@ -195,7 +222,7 @@ final class Workspace: ObservableObject {
                 }
                 try Task.checkCancellation()
                 lastOutput = url
-                result = ResultFile(url: url, size: plan.size, bytes: Int64(bytes))
+                result = ResultFile(url: url, size: plan.size, bytes: Int64(bytes), format: settings.encoding.name)
             } catch {
                 try? FileManager.default.removeItem(at: url)
                 if !Task.isCancelled {

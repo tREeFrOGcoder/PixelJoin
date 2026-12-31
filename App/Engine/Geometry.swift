@@ -28,23 +28,27 @@ struct Pixels: Equatable, Sendable {
     }
 }
 
-enum Arrangement: String, CaseIterable, Sendable {
+enum Arrangement: String, CaseIterable, Codable, Sendable {
     case down = "竖拼", across = "横拼", grid = "网格"
     case focus = "主次", cover = "画报", offset = "错落", film = "胶片", print = "相纸"
 
+    case wings = "双翼", spread = "双封", triple = "三联", diagonal = "对角"
+    case steps = "阶梯", wall = "拼墙"
+
+    static let featured: [Self] = [.wings, .spread, .triple, .diagonal, .steps, .wall]
     static let basic: [Self] = [.down, .across, .grid]
     var creative: Bool { !Self.basic.contains(self) }
 }
-enum Sizing: String, CaseIterable, Sendable {
+enum Sizing: String, CaseIterable, Codable, Sendable {
     case aligned = "高清对齐", original = "原尺寸"
 }
-enum Placement: String, CaseIterable, Sendable {
+enum Placement: String, CaseIterable, Codable, Sendable {
     case start = "靠前", center = "居中", end = "靠后"
     func inset(_ delta: Int) -> Int {
         switch self { case .start: 0; case .center: delta / 2; case .end: delta }
     }
 }
-enum Paper: String, CaseIterable, Sendable {
+enum Paper: String, CaseIterable, Codable, Sendable {
     case auto = "自动", clear = "透明", white = "白色", black = "黑色", sand = "暖沙", sage = "薄荷"
 
     var rgba: [UInt8] {
@@ -57,22 +61,39 @@ enum Paper: String, CaseIterable, Sendable {
         }
     }
 }
-struct Options: Equatable, Sendable {
+struct Options: Equatable, Codable, Sendable {
     var arrangement = Arrangement.down
     var columns = 2
     var placement = Placement.center
     var gap = 0
-    var border = false
+    var linked = false
+    var outer = 0
     var paper = Paper.auto
     var sizing = Sizing.aligned
+    var encoding = Encoding()
+    var spacing: Int { min(256, max(0, gap)) }
+    var margin: Int { linked ? spacing : min(256, max(0, outer)) }
+
+    mutating func linkSpacing() {
+        outer = margin
+        linked.toggle()
+    }
+
+    mutating func setSpacing(_ value: Int, outside: Bool) {
+        let pixels = min(256, max(0, value))
+        if outside && !linked { outer = pixels } else { gap = pixels }
+    }
     var aligned: Bool { sizing == .aligned || arrangement.creative }
     var background: Paper {
+        encoding.jpeg && chosenPaper == .clear ? .white : chosenPaper
+    }
+    var chosenPaper: Paper {
         if paper != .auto { return paper }
         switch arrangement {
         case .film: return .black
         case .print: return .sand
-        case .offset: return .sage
-        case .focus, .cover: return .white
+        case .offset, .steps: return .sage
+        case .focus, .cover, .wings, .spread, .triple, .diagonal, .wall: return .white
         default: return .clear
         }
     }
@@ -99,9 +120,10 @@ struct CanvasPlan: Sendable {
     let bands: [Band]
     let marks: [Mark]
     var limited = false
+    var encoding = Encoding()
     var tiles: [Tile] { bands.flatMap(\.tiles) }
     var fits: Bool {
-        size.width <= 131_072 && size.height <= 131_072 && size.width * size.height <= 256_000_000
+        size.width <= encoding.maxEdge && size.height <= encoding.maxEdge && size.width * size.height <= encoding.maxPixels
             && bands.allSatisfy { band in band.tiles.allSatisfy {
                 $0.size.width <= 65_535 && $0.size.height <= 65_535 &&
                 $0.size.width * $0.size.height <= 64_000_000
@@ -114,14 +136,25 @@ struct CanvasPlan: Sendable {
         let w = sizes.map(\.width).max()!, h = sizes.map(\.height).max()!
         let reference = max(w, h)
         func layout(_ side: Int) -> Self {
+            var plan = position(side)
+            plan.encoding = options.encoding
+            return plan
+        }
+        func position(_ side: Int) -> Self {
             let factor = Double(side) / Double(reference)
             let width = max(1, Int((Double(w) * factor).rounded()))
             let height = max(1, Int((Double(h) * factor).rounded()))
+            if Arrangement.featured.contains(options.arrangement) {
+                return Self.featured(sizes, options, width: width)
+            }
             if options.arrangement.creative {
                 return Self.creative(sizes, options, width: width, height: height)
             }
             let scaled = sizes.map { source -> Pixels in
-                guard options.aligned else { return source }
+                guard options.aligned else {
+                    return Pixels(width: max(1, Int((Double(source.width) * factor).rounded())),
+                                  height: max(1, Int((Double(source.height) * factor).rounded())))
+                }
                 let sx = Double(width) / Double(source.width), sy = Double(height) / Double(source.height)
                 let scale: Double = switch options.arrangement {
                 case .down: sx
@@ -134,8 +167,8 @@ struct CanvasPlan: Sendable {
             return Self.regular(scaled, options, cell: Pixels(width: width, height: height))
         }
         var best = layout(reference)
-        // Keep the original mode strictly 1:1. In aligned mode, find the largest safe common edge.
-        if options.aligned && !best.fits {
+        // A JPEG preset can cap the final long edge. Original-size PNG always stays 1:1.
+        if (options.aligned || options.encoding.jpeg) && !best.fits {
             var low = 1, high = reference - 1
             while low <= high {
                 let middle = (high + low) / 2
@@ -172,8 +205,8 @@ struct CanvasPlan: Sendable {
             widths[i % columns] = max(widths[i % columns], s.width)
             heights[i / columns] = max(heights[i / columns], s.height)
         }
-        let gap = min(256, max(0, options.gap))
-        let edge = options.border ? gap : 0
+        let gap = options.spacing
+        let edge = options.margin
         let size = Pixels(width: widths.reduce(0, +) + gap * (columns - 1) + 2 * edge,
                           height: heights.reduce(0, +) + gap * (rows - 1) + 2 * edge)
         var result: [Band] = []

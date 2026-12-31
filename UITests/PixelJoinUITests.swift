@@ -18,10 +18,16 @@ final class PixelJoinUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["800 × 2448 px"].waitForExistence(timeout: 3))
         app.buttons["网格"].tap()
         app.buttons["templates"].tap()
+        let wings = app.buttons["choice-双翼"]
+        XCTAssertTrue(wings.waitForExistence(timeout: 5))
+        wings.tap()
+        XCTAssertTrue(app.staticTexts["创意模板"].waitForExistence(timeout: 4))
+        app.buttons["templates"].tap()
+        app.segmentedControls.buttons["经典模板"].tap()
         let film = app.buttons["choice-胶片"]
         XCTAssertTrue(film.waitForExistence(timeout: 5))
         film.tap()
-        XCTAssertTrue(app.staticTexts["创意模板"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["间距按装饰框边缘计算"].waitForExistence(timeout: 4))
         if !button.isHittable { app.swipeUp() }
         button.tap()
         XCTAssertTrue(app.staticTexts["PNG 已生成"].waitForExistence(timeout: 20))

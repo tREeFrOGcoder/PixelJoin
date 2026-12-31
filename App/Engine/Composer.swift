@@ -4,6 +4,10 @@ import Foundation
 enum Composer {
     static func export(_ sources: [Source], options: Options, to destination: URL,
                        progress: (Double) -> Void = { _ in }) throws {
+        var options = options
+        if ["jpg", "jpeg"].contains(destination.pathExtension.lowercased()), !options.encoding.jpeg {
+            options.encoding.preset = .balanced
+        }
         let plan = try CanvasPlan(sources.map(\.size), options)
         guard plan.fits else { throw JoinError.oversizedOutput }
         let name = sources.contains(where: \.isP3) ? CGColorSpace.displayP3 : CGColorSpace.sRGB
@@ -13,8 +17,13 @@ enum Composer {
             .appendingPathComponent(UUID().uuidString, isDirectory: true)
         try fm.createDirectory(at: scratch, withIntermediateDirectories: false)
         defer { try? fm.removeItem(at: scratch) }
-        let partial = scratch.appendingPathComponent("composition.png")
-        let writer = try PNGWriter(url: partial, size: plan.size, profile: space)
+        let partial = scratch.appendingPathComponent("composition." + options.encoding.suffix)
+        let writer: any ScanlineWriter
+        if options.encoding.jpeg {
+            writer = try JPEGWriter(url: partial, size: plan.size, space: space, quality: options.encoding.quality)
+        } else {
+            writer = try PNGWriter(url: partial, size: plan.size, profile: space)
+        }
         let paper = options.background
         let blank = [UInt8(0)] + Array(repeating: paper.rgba, count: plan.size.width).flatMap { $0 }
         var line = blank
@@ -68,6 +77,7 @@ enum Composer {
         try writeRows(until: plan.size.height, using: [])
         try Task.checkCancellation()
         try writer.finish()
+        try Task.checkCancellation()
         try fm.moveItem(at: partial, to: destination)
         progress(1)
     }

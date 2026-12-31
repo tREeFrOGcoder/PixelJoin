@@ -17,7 +17,7 @@ struct OutputView: View {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 48)).foregroundStyle(Color.pine)
                     VStack(spacing: 7) {
-                        Text("PNG 已生成").font(.title2.bold())
+                        Text("\(file.format) 已生成").font(.title2.bold())
                         Text("\(file.size.label) px  ·  \(ByteCountFormatter.string(fromByteCount: file.bytes, countStyle: .file))")
                             .font(.subheadline.monospacedDigit()).foregroundStyle(.secondary)
                     }
@@ -38,7 +38,7 @@ struct OutputView: View {
                     if let problem {
                         Text(problem).font(.footnote).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                     } else if !saved && !savedFile {
-                        Text("关闭前请先保存。要保留完整 PNG，建议存到「文件」。")
+                        Text("关闭前请先保存。存到「文件」可保留完整导出文件。")
                             .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     }
                 }.padding(.horizontal, 24).padding(.vertical, 12)
@@ -78,7 +78,7 @@ struct OutputView: View {
                 }
                 saved = true
             } catch {
-                problem = "相册未能保存此 PNG。超长图片可能不受相册支持，请尝试「存到文件」。"
+                problem = "相册未能保存此图片。超长图片可能不受相册支持，请尝试「存到文件」。"
             }
         }
     }

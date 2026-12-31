@@ -11,10 +11,10 @@ struct EditorView: View {
     @State private var templates = false
     private var mode: Arrangement { model.options.arrangement }
     private var controlHeight: CGFloat {
-        mode == .grid ? 474 : (mode.creative ? 390 : 432)
+        mode == .grid ? 495 : (mode.creative ? 416 : 456)
     }
     private var sizeHint: String {
-        guard model.options.aligned else { return "像素 1 : 1" }
+        guard model.options.aligned else { return plan.limited ? "按比例缩小" : "像素 1 : 1" }
         guard let first = plan.tiles.first else { return "" }
         switch mode {
         case .down: return "等宽 \(first.size.width) px"
@@ -54,23 +54,29 @@ struct EditorView: View {
         GeometryReader { proxy in
             ScrollView {
                 VStack(spacing: 14) {
-                    Button { fullScreen = true } label: {
-                        Composition(photos: model.photos, plan: plan, paper: model.options.background)
-                            .padding(18)
-                            .frame(height: max(180, proxy.size.height - controlHeight))
-                            .frame(maxWidth: .infinity)
-                            .background(.quinary, in: .rect(cornerRadius: 21))
-                            .overlay(alignment: .bottomTrailing) {
+                    InteractiveCanvas(model: model, plan: plan) { fullScreen = true }
+                        .padding(14)
+                        .frame(height: max(170, proxy.size.height - controlHeight))
+                        .frame(maxWidth: .infinity)
+                        .background(.quinary, in: .rect(cornerRadius: 21))
+                        .overlay(alignment: .bottomTrailing) {
+                            Button { fullScreen = true } label: {
                                 Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                    .font(.footnote.bold()).padding(10).background(.regularMaterial, in: .circle).padding(8)
-                            }
-                    }.buttonStyle(.plain).accessibilityLabel("放大预览")
+                                    .font(.footnote.bold()).padding(10).background(.regularMaterial, in: .circle)
+                            }.padding(6).accessibilityLabel("全屏查看")
+                        }
                     HStack {
-                        Text("\(model.photos.count) 张").font(.subheadline.weight(.medium))
+                        Text(model.photos.count > 1 ? "长按拖动换位" : "1 张")
+                            .font(.caption.weight(.medium)).foregroundStyle(.secondary)
                         Spacer()
                         Text("\(plan.size.label) px").font(.subheadline.monospacedDigit().weight(.semibold))
-                        Text("PNG").font(.caption2.bold()).padding(.horizontal, 6).padding(.vertical, 4)
-                            .background(Color.pine.opacity(0.12), in: .rect(cornerRadius: 5)).foregroundStyle(Color.pine)
+                        Button { model.showingSettings = true } label: {
+                            HStack(spacing: 4) {
+                                Text(model.options.encoding.name)
+                                Image(systemName: "chevron.down").imageScale(.small)
+                            }.font(.caption.bold()).padding(.horizontal, 7).padding(.vertical, 5)
+                                .background(Color.pine.opacity(0.12), in: .rect(cornerRadius: 7))
+                        }.accessibilityLabel("导出设置")
                     }
                     filmstrip
                     VStack(spacing: 12) {
@@ -83,30 +89,22 @@ struct EditorView: View {
                                     in: 2...max(2, min(8, model.photos.count)))
                                 .disabled(model.photos.count <= 2)
                         }
-                        HStack(spacing: 12) {
-                            Text("间距")
-                            Slider(value: Binding(get: { Double(model.options.gap) },
-                                                  set: { model.options.gap = Int($0) }), in: 0...256, step: 1)
-                                .accessibilityLabel("间距像素")
-                            Menu {
-                                ForEach([0, 1, 2, 4, 8, 16, 24, 32, 48, 64, 128, 256], id: \.self) { gap in
-                                    Button("\(gap) px") { model.options.gap = gap }
-                                }
-                            } label: {
-                                Text("\(model.options.gap) px").monospacedDigit().frame(minWidth: 53, minHeight: 34)
-                            }
-                        }
+                        SpacingControls(options: $model.options)
                         HStack {
                             Menu {
                                 Picker("底色", selection: $model.options.paper) {
-                                    ForEach(Paper.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                                    ForEach(Paper.allCases, id: \.self) { value in
+                                        Text(value == .clear && model.options.encoding.jpeg ? "透明（JPEG 为白底）" : value.rawValue).tag(value)
+                                    }
                                 }
                             } label: {
                                 Label(model.options.background.rawValue, systemImage: "circle.lefthalf.filled")
                             }
                             Spacer()
                             if mode.creative || (model.options.aligned && mode != .grid) {
-                                Text(mode.creative ? "创意模板" : "等比缩放").font(.caption).foregroundStyle(.secondary)
+                                Text(mode == .film || mode == .print ? "间距按装饰框边缘计算" :
+                                     mode.creative ? "创意模板" : "等比缩放")
+                                    .font(.caption).foregroundStyle(.secondary)
                             } else {
                                 Menu {
                                     Picker("对齐", selection: $model.options.placement) {
@@ -116,22 +114,22 @@ struct EditorView: View {
                                     Label(title(for: model.options.placement), systemImage: "text.aligncenter")
                                 }
                             }
-                            Spacer()
-                            Toggle("外边距", isOn: $model.options.border).fixedSize()
+
                         }.font(.subheadline.weight(.medium))
-                    }.font(.subheadline).padding(16)
+                    }.font(.subheadline).padding(.horizontal, 15).padding(.vertical, 10)
                     .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
                     if !plan.fits {
-                        Text(JoinError.oversizedOutput.localizedDescription).font(.footnote).foregroundStyle(.orange)
+                        Text("超出当前输出上限，请减少张数、缩小间距或调整布局。").font(.footnote).foregroundStyle(.orange)
                     }
                     if plan.limited {
-                        Text("已按安全上限等比调整，请确认上方的输出尺寸。").font(.footnote).foregroundStyle(.orange)
+                        Text(model.options.encoding.jpeg ? "已按导出设置缩小，请确认上方尺寸。" : "已按安全上限等比调整，请确认上方的输出尺寸。").font(.footnote).foregroundStyle(.orange)
                     }
                     Button(action: model.export) {
-                        Label(model.options.aligned ? "导出高清 PNG" : "导出原尺寸 PNG", systemImage: "square.and.arrow.up")
+                        Label(model.options.encoding.jpeg ? "导出 JPEG · \(model.options.encoding.quality)%" :
+                              model.options.aligned ? "导出高清 PNG" : "导出原尺寸 PNG", systemImage: "square.and.arrow.up")
                     }.buttonStyle(MainButton()).disabled(!plan.fits).opacity(plan.fits ? 1 : 0.45)
                     .accessibilityIdentifier("export")
-                    Text("PNG 无损编码  ·  \(model.profile)  ·  8 位 SDR")
+                    Text("\(model.options.encoding.preset.rawValue)  ·  \(model.profile)  ·  8 位 SDR")
                         .font(.caption).foregroundStyle(.secondary)
                 }.padding(.horizontal, 18).padding(.bottom, 14)
             }.scrollBounceBehavior(.basedOnSize)
@@ -193,10 +191,8 @@ struct Composition: View {
     let paper: Paper
     var body: some View {
         Canvas { context, size in
-            let factor = min(size.width / CGFloat(plan.size.width), size.height / CGFloat(plan.size.height))
-            let box = CGRect(x: (size.width - CGFloat(plan.size.width) * factor) / 2,
-                             y: (size.height - CGFloat(plan.size.height) * factor) / 2,
-                             width: CGFloat(plan.size.width) * factor, height: CGFloat(plan.size.height) * factor)
+            let fit = CanvasFit(plan: plan, viewport: size)
+            let factor = fit.factor, box = fit.box
             context.fill(Path(box), with: .color(paper == .clear ? .white : paper.color))
             if paper == .clear {
                 context.clip(to: Path(box))
@@ -217,8 +213,7 @@ struct Composition: View {
             }
             for band in plan.bands {
                 for tile in band.tiles where photos.indices.contains(tile.index) {
-                    let rect = CGRect(x: box.minX + CGFloat(tile.x) * factor, y: box.minY + CGFloat(tile.y) * factor,
-                                      width: CGFloat(tile.size.width) * factor, height: CGFloat(tile.size.height) * factor)
+                    let rect = fit.frame(tile)
                     context.draw(Image(uiImage: photos[tile.index].thumbnail), in: rect)
                 }
             }
@@ -227,9 +222,8 @@ struct Composition: View {
 }
 
 struct InspectView: View {
-    let photos: [Photo]
+    @ObservedObject var model: Workspace
     let plan: CanvasPlan
-    let paper: Paper
     @Environment(\.dismiss) private var dismiss
     @State private var zoom: CGFloat = 1
     var body: some View {
@@ -244,7 +238,7 @@ struct InspectView: View {
                 let ratio = CGFloat(plan.size.width) / CGFloat(plan.size.height)
                 let w = min(width, height * ratio), h = w / ratio
                 ScrollView([.horizontal, .vertical]) {
-                    Composition(photos: photos, plan: plan, paper: paper)
+                    InteractiveCanvas(model: model, plan: plan)
                         .frame(width: w * zoom, height: h * zoom)
                         .frame(minWidth: width, minHeight: height)
                 }

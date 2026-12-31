@@ -3,7 +3,6 @@ import SwiftUI
 
 struct StudioView: View {
     @ObservedObject var model: Workspace
-    @State private var info = false
     @State private var picker = false
     @State private var files = false
     @State private var sorting = false
@@ -46,12 +45,12 @@ struct StudioView: View {
             case .failure: model.message = "无法打开所选文件，请先确认文件已下载。"
             }
         }
-        .sheet(isPresented: $info) { AboutView() }
+        .sheet(isPresented: $model.showingSettings) { SettingsView(model: model) }
         .sheet(isPresented: $sorting) { OrderView(model: model) }
         .sheet(item: $model.result, onDismiss: model.discardResult) { result in OutputView(file: result) }
         .fullScreenCover(isPresented: $fullScreen) {
             if let plan = model.plan {
-                InspectView(photos: model.photos, plan: plan, paper: model.options.background)
+                InspectView(model: model, plan: plan)
             }
         }
         .alert("原像拼图", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
@@ -64,6 +63,7 @@ struct StudioView: View {
         #if DEBUG && targetEnvironment(simulator)
         .task {
             if ProcessInfo.processInfo.arguments.contains("-demo") { model.sample() }
+            if ProcessInfo.processInfo.arguments.contains("-settings") { model.showingSettings = true }
         }
         #endif
     }
@@ -82,9 +82,9 @@ struct StudioView: View {
                 Text("原像拼图").font(.headline)
             }
             Spacer()
-            Button { info = true } label: {
-                Image(systemName: "info.circle").font(.title2).frame(width: 42, height: 44)
-            }.accessibilityLabel("拼图说明")
+            Button { model.showingSettings = true } label: {
+                Image(systemName: "gearshape").font(.title2).frame(width: 42, height: 44)
+            }.accessibilityLabel("设置").accessibilityIdentifier("settings")
         }.foregroundStyle(Color.ink).padding(.leading, 20).padding(.trailing, 14).padding(.vertical, 6)
     }
 }
@@ -119,7 +119,7 @@ private struct StartView: View {
                     .padding(.vertical, 20)
                     Spacer(minLength: 26)
                     Text("原像拼图").font(.system(size: 38, weight: .bold, design: .rounded)).foregroundStyle(Color.ink)
-                    Text("自动对齐，高清拼接，导出无损 PNG")
+                    Text("自动对齐，高清拼接，支持无损 PNG")
                         .font(.subheadline).foregroundStyle(.secondary).padding(.top, 10)
                         .multilineTextAlignment(.center)
                     Spacer(minLength: 32)
@@ -179,25 +179,25 @@ private struct OrderView: View {
     }
 }
 
-private struct AboutView: View {
+struct AboutView: View {
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
             List {
                 Section("高清对齐与原尺寸") {
-                    Text("先按顺序选择照片，或从「文件」导入。点缩略图可以排序和移除。点画布可以放大预览。")
+                    Text("先按顺序选择照片，或从「文件」导入。长按照片拖至另一张上即可交换，松手前移出画布可取消。点缩略图可排序和移除。点画布放大后也可拖换。")
                     Text("默认高清对齐。竖拼以最宽的一张为准，横拼以最高的一张为准，网格统一格子。照片保持比例，整张放入。小图放大不会产生额外细节，过大时会提示已调整尺寸。")
                 }
                 Section("按需切换") {
-                    Text("原尺寸模式保留每张图的像素尺寸，不一致时用留白对齐。创意模板会自动缩放，第一张作为主图。")
+                    Text("原尺寸 PNG 保留每张图的像素尺寸，不一致时用留白对齐。创意模板会自动缩放，排在前面的照片优先作主图。JPEG 设置可能进一步缩小画布。")
                 }
                 Section("PNG 与色彩") {
-                    Text("导出重新读取所选文件，使用无损 PNG 编码。输出为 8 位 SDR，含 Display P3 照片时使用 P3，否则使用 sRGB。混合色域、半透明像素或高位深转换可能引起色值变化。")
+                    Text("导出重新读取所选文件，可选择无损 PNG 或有损 JPEG。输出为 8 位 SDR，含 Display P3 照片时使用 P3，否则使用 sRGB。混合色域、半透明像素或高位深转换可能引起色值变化。")
                     Text("处理系统交付的静态画面。原始 RAW 数据、实况动态部分、HDR 增益图和拍摄位置等元数据不会写入拼图。")
                 }
                 Section("本机处理") {
                     Text("仅保存到相册时请求添加权限。临时副本在移除图片、清空拼图或下次启动时清理。系统选择器可能下载你选中的 iCloud 原图。")
-                    Text("每次最多 30 张，单张上限 6,400 万像素，画布上限 2.56 亿像素。大图需要额外临时空间。请在前台完成导出，超长图建议存到「文件」。")
+                    Text("每次最多 30 张，单张上限 6,400 万像素，PNG 画布上限 2.56 亿像素，JPEG 上限 4,800 万像素。大图需要额外临时空间。请在前台完成导出，超长图建议存到「文件」。")
                 }
             }
             .navigationTitle("关于原像拼图").navigationBarTitleDisplayMode(.inline)

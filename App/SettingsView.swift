@@ -1,0 +1,107 @@
+import SwiftUI
+
+struct SettingsView: View {
+    @ObservedObject var model: Workspace
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: Preferences
+    @State private var applyLayout = false
+    @State private var about = false
+    @State private var saveFailed = false
+
+    init(model: Workspace) {
+        self.model = model
+        _draft = State(initialValue: model.preferences)
+    }
+
+    private var encoding: Encoding { draft.defaults.encoding }
+    private var projected: CanvasPlan? {
+        var layout = applyLayout ? draft.defaults : model.options
+        layout.encoding = encoding
+        return try? CanvasPlan(model.photos.map(\.source.size), layout)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("导出画质", selection: $draft.defaults.encoding.preset) {
+                        ForEach(QualityPreset.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }.pickerStyle(.segmented)
+                    if encoding.preset == .custom {
+                        HStack {
+                            Text("质量")
+                            Slider(value: Binding(get: { Double(encoding.customQuality) },
+                                                  set: { draft.defaults.encoding.customQuality = Int($0) }),
+                                   in: 45...100, step: 1)
+                            Text("\(encoding.quality)%").monospacedDigit()
+                        }
+                        Picker("最长边", selection: $draft.defaults.encoding.customEdge) {
+                            ForEach([1024, 2048, 3072, 4096, 6144, 8192, 12288, 16384], id: \.self) { value in
+                                Text("\(String(value)) px").tag(value)
+                            }
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(encoding.summary).font(.subheadline.weight(.medium)).foregroundStyle(Color.pine)
+                        if let projected {
+                            Text(projected.fits ? "本次导出  \(projected.size.label) px" : "超出当前尺寸上限")
+                                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        }
+                    }
+                } header: { Text("导出画质") } footer: {
+                    Text(encoding.jpeg
+                         ? "JPEG 有损压缩，透明区域变为白色。最多 4,800 万像素。仅超出上限时缩小，具体文件大小以生成结果为准。"
+                         : "保留拼图细节和透明度，文件较大。若想节省空间，可选均衡或小文件。")
+                }
+                Section {
+                    Toggle("拖动吸附", isOn: $draft.snap)
+                } footer: { Text("长按照片，拖到另一张上松手交换。吸附开启后，靠近照片边缘也能选中。") }
+                Section {
+                    Picker("默认布局", selection: $draft.defaults.arrangement) {
+                        ForEach(Arrangement.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    if !draft.defaults.arrangement.creative {
+                        Picker("尺寸", selection: $draft.defaults.sizing) {
+                            ForEach(Sizing.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        }
+                    }
+                    if draft.defaults.arrangement == .grid {
+                        Stepper("网格列数   \(draft.defaults.columns)", value: $draft.defaults.columns, in: 2...8)
+                    }
+                    Picker("默认底色", selection: $draft.defaults.paper) {
+                        ForEach(Paper.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    SpacingControls(options: $draft.defaults)
+                    if !model.photos.isEmpty {
+                        Button("保存当前排版为默认值") {
+                            let saved = encoding
+                            draft.defaults = model.options
+                            draft.defaults.encoding = saved
+                        }
+                        Toggle("将默认排版应用到当前拼图", isOn: $applyLayout)
+                    }
+                } header: { Text("新建拼图") } footer: {
+                    Text("等距开启时，调整任一滑杆会同步内外边距。画质和吸附保存后立即生效，默认排版用于下次选图。")
+                }
+                Section {
+                    Button { about = true } label: { Label("使用说明与隐私", systemImage: "info.circle") }
+                    Button("恢复默认设置") { draft = Preferences() }
+                }
+            }
+            .navigationTitle("设置").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") {
+                        do {
+                            try model.apply(draft, includeLayout: applyLayout)
+                            dismiss()
+                        } catch { saveFailed = true }
+                    }.accessibilityIdentifier("applySettings")
+                }
+            }
+            .sheet(isPresented: $about) { AboutView() }
+            .alert("无法保存设置，请检查可用空间。", isPresented: $saveFailed) { Button("好") {} }
+        }
+    }
+}
