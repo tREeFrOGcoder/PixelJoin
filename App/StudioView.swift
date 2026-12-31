@@ -1,0 +1,207 @@
+import PhotosUI
+import SwiftUI
+
+struct StudioView: View {
+    @ObservedObject var model: Workspace
+    @State private var info = false
+    @State private var picker = false
+    @State private var files = false
+    @State private var sorting = false
+    @State private var closeProject = false
+    @State private var fullScreen = false
+    @State private var selection: [PhotosPickerItem] = []
+
+    var body: some View {
+        ZStack {
+            Color.canvas.ignoresSafeArea()
+            VStack(spacing: 0) {
+                header
+                if let plan = model.plan {
+                    EditorView(model: model, plan: plan, picker: $picker, files: $files,
+                               sorting: $sorting, fullScreen: $fullScreen)
+                } else {
+                    StartView(picker: $picker, files: $files, tryDemo: model.sample)
+                }
+            }.disabled(model.busy != nil)
+            if let busy = model.busy {
+                Color.black.opacity(0.25).ignoresSafeArea()
+                VStack(spacing: 16) {
+                    Text(busy).font(.headline)
+                    ProgressView(value: model.progress)
+                    Button("取消", action: model.cancel).frame(minHeight: 36)
+                }.padding(24).frame(maxWidth: 265).background(.regularMaterial, in: .rect(cornerRadius: 24))
+            }
+        }
+        .photosPicker(isPresented: $picker, selection: $selection, maxSelectionCount: max(1, model.room),
+                      selectionBehavior: .ordered, matching: .images, preferredItemEncoding: .current)
+        .onChange(of: selection) { _, items in
+            if !items.isEmpty {
+                model.importPhotos(items)
+                selection = []
+            }
+        }
+        .fileImporter(isPresented: $files, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
+            switch result {
+            case .success(let urls): model.importFiles(urls)
+            case .failure: model.message = "无法打开所选文件，请先确认文件已下载。"
+            }
+        }
+        .sheet(isPresented: $info) { AboutView() }
+        .sheet(isPresented: $sorting) { OrderView(model: model) }
+        .sheet(item: $model.result, onDismiss: model.discardResult) { result in OutputView(file: result) }
+        .fullScreenCover(isPresented: $fullScreen) {
+            if let plan = model.plan {
+                InspectView(photos: model.photos, plan: plan, paper: model.options.background)
+            }
+        }
+        .alert("原像拼图", isPresented: Binding(get: { model.message != nil }, set: { if !$0 { model.message = nil } })) {
+            Button("好") { model.message = nil }
+        } message: { Text(model.message ?? "") }
+        .confirmationDialog("清空当前拼图？", isPresented: $closeProject, titleVisibility: .visible) {
+            Button("清空拼图", role: .destructive) { model.remove(at: IndexSet(model.photos.indices)) }
+            Button("取消", role: .cancel) {}
+        } message: { Text("只移除本次选中的临时副本，原图不受影响。") }
+        #if DEBUG && targetEnvironment(simulator)
+        .task {
+            if ProcessInfo.processInfo.arguments.contains("-demo") { model.sample() }
+        }
+        #endif
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            if model.photos.isEmpty {
+                Image(systemName: "square.grid.2x2.fill").font(.title3.weight(.bold)).foregroundStyle(Color.pine)
+                Text("PixelJoin").font(.system(.title3, design: .rounded, weight: .bold))
+            } else {
+                Button { closeProject = true } label: {
+                    Image(systemName: "xmark").font(.headline).frame(width: 42, height: 42)
+                        .background(.quaternary, in: .circle)
+                }.accessibilityLabel("清空拼图")
+                Spacer()
+                Text("原像拼图").font(.headline)
+            }
+            Spacer()
+            Button { info = true } label: {
+                Image(systemName: "info.circle").font(.title2).frame(width: 42, height: 44)
+            }.accessibilityLabel("拼图说明")
+        }.foregroundStyle(Color.ink).padding(.leading, 20).padding(.trailing, 14).padding(.vertical, 6)
+    }
+}
+
+private struct StartView: View {
+    @Binding var picker: Bool
+    @Binding var files: Bool
+    let tryDemo: () -> Void
+
+    var body: some View {
+        GeometryReader { proxy in
+            ScrollView {
+                VStack(spacing: 0) {
+                    Spacer(minLength: 24)
+                    Button(action: tryDemo) {
+                        VStack(spacing: 5) {
+                            ForEach(0..<2) { row in
+                                HStack(spacing: 5) {
+                                    ForEach(0..<2) { col in
+                                        Image("Lake\(row*2+col)").resizable().aspectRatio(4/3, contentMode: .fit)
+                                            .clipShape(.rect(cornerRadius: 6))
+                                    }
+                                }
+                            }
+                        }
+                        .padding(9).background(Color.white, in: .rect(cornerRadius: 15))
+                        .shadow(color: .black.opacity(0.12), radius: 18, y: 10)
+                        .rotationEffect(.degrees(-4))
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("打开示例拼图")
+                    .frame(maxWidth: min(335, proxy.size.width * 0.76, max(226, proxy.size.height * 0.42)))
+                    .padding(.vertical, 20)
+                    Spacer(minLength: 26)
+                    Text("原像拼图").font(.system(size: 38, weight: .bold, design: .rounded)).foregroundStyle(Color.ink)
+                    Text("自动对齐，高清拼接，导出无损 PNG")
+                        .font(.subheadline).foregroundStyle(.secondary).padding(.top, 10)
+                        .multilineTextAlignment(.center)
+                    Spacer(minLength: 32)
+                    VStack(spacing: 12) {
+                        Button { picker = true } label: {
+                            Label("选择照片", systemImage: "photo.on.rectangle.angled")
+                        }.buttonStyle(MainButton()).accessibilityIdentifier("pickPhotos")
+                        HStack(spacing: 0) {
+                            Button { files = true } label: {
+                                Label("从文件导入", systemImage: "folder")
+                                    .frame(maxWidth: .infinity, minHeight: 50)
+                            }
+                            Divider().frame(height: 17)
+                            Button(action: tryDemo) {
+                                Label("试试示例", systemImage: "square.grid.2x2")
+                                    .frame(maxWidth: .infinity, minHeight: 50)
+                            }.accessibilityIdentifier("sample")
+                        }.font(.subheadline.weight(.semibold))
+                    }.frame(maxWidth: 420)
+                    Spacer(minLength: 20)
+                    Label("本机处理 · 只使用你选择的图片", systemImage: "lock")
+                        .font(.footnote).foregroundStyle(.secondary).padding(.bottom, 18)
+                }.padding(.horizontal, 26).frame(maxWidth: .infinity, minHeight: proxy.size.height)
+            }.scrollBounceBehavior(.basedOnSize)
+        }
+    }
+}
+
+private struct OrderView: View {
+    @ObservedObject var model: Workspace
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(Array(model.photos.enumerated()), id: \.element.id) { i, photo in
+                    HStack(spacing: 14) {
+                        Image(uiImage: photo.thumbnail).resizable().scaledToFill()
+                            .frame(width: 52, height: 52).clipShape(.rect(cornerRadius: 7))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("第 \(i + 1) 张").font(.headline)
+                            Text(photo.source.size.label).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .onDelete { indices in
+                    model.remove(at: indices)
+                    if model.photos.isEmpty { dismiss() }
+                }
+                .onMove { source, destination in
+                    model.photos.move(fromOffsets: source, toOffset: destination)
+                }
+            }
+            .environment(\.editMode, .constant(.active))
+            .navigationTitle("排序与移除").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+        }
+    }
+}
+
+private struct AboutView: View {
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("高清对齐与原尺寸") {
+                    Text("先按顺序选择照片，或从「文件」导入。点缩略图可以排序和移除。点画布可以放大预览。")
+                    Text("默认高清对齐。竖拼以最宽的一张为准，横拼以最高的一张为准，网格统一格子。照片保持比例，整张放入。小图放大不会产生额外细节，过大时会提示已调整尺寸。")
+                }
+                Section("按需切换") {
+                    Text("原尺寸模式保留每张图的像素尺寸，不一致时用留白对齐。创意模板会自动缩放，第一张作为主图。")
+                }
+                Section("PNG 与色彩") {
+                    Text("导出重新读取所选文件，使用无损 PNG 编码。输出为 8 位 SDR，含 Display P3 照片时使用 P3，否则使用 sRGB。混合色域、半透明像素或高位深转换可能引起色值变化。")
+                    Text("处理系统交付的静态画面。原始 RAW 数据、实况动态部分、HDR 增益图和拍摄位置等元数据不会写入拼图。")
+                }
+                Section("本机处理") {
+                    Text("仅保存到相册时请求添加权限。临时副本在移除图片、清空拼图或下次启动时清理。系统选择器可能下载你选中的 iCloud 原图。")
+                    Text("每次最多 30 张，单张上限 6,400 万像素，画布上限 2.56 亿像素。大图需要额外临时空间。请在前台完成导出，超长图建议存到「文件」。")
+                }
+            }
+            .navigationTitle("关于原像拼图").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
+        }
+    }
+}

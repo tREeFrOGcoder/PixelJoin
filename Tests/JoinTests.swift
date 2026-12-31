@@ -1,0 +1,216 @@
+import XCTest
+import ImageIO
+import UniformTypeIdentifiers
+@testable import JoinCore
+
+final class JoinTests: XCTestCase {
+    private var work: URL!
+    override func setUpWithError() throws {
+        work = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: false)
+    }
+    override func tearDownWithError() throws {
+        try FileManager.default.removeItem(at: work)
+    }
+
+    private func fixture(_ values: [UInt8], width: Int, alpha: UInt8 = 255, orientation: Int = 1,
+                         p3: Bool = false, format: UTType = .png) throws -> Source {
+        let url = work.appendingPathComponent(UUID().uuidString)
+        let rgba: [UInt8] = values.flatMap { [$0, UInt8(0), UInt8(0), alpha] }
+        let space = try XCTUnwrap(CGColorSpace(name: p3 ? CGColorSpace.displayP3 : CGColorSpace.sRGB))
+        let provider = try XCTUnwrap(CGDataProvider(data: Data(rgba) as CFData))
+        let image = try XCTUnwrap(CGImage(width: width, height: values.count / width,
+                    bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+                    space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),
+                    provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent))
+        let dest = try XCTUnwrap(CGImageDestinationCreateWithURL(url as CFURL, format.identifier as CFString, 1, nil))
+        let options = [kCGImagePropertyOrientation: orientation] as CFDictionary
+        CGImageDestinationAddImage(dest, image, options)
+        XCTAssertTrue(CGImageDestinationFinalize(dest))
+        return try Source(url)
+    }
+
+    private func read(_ url: URL) throws -> [UInt8] {
+        let image = try Source(url).decoded()
+        let w = image.width, h = image.height
+        let context = try XCTUnwrap(CGContext(data: nil, width: w, height: h, bitsPerComponent: 8,
+                            bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return Array(UnsafeBufferPointer(start: context.data!.assumingMemoryBound(to: UInt8.self), count: w * h * 4))
+    }
+
+    @discardableResult
+    private func export(_ inputs: [Source], _ o: Options = Options()) throws -> URL {
+        let url = work.appendingPathComponent(UUID().uuidString + ".png")
+        var last = 0.0
+        try Composer.export(inputs, options: o, to: url) { value in
+            XCTAssertGreaterThanOrEqual(value, last)
+            last = value
+        }
+        XCTAssertEqual(last, 1)
+        return url
+    }
+
+    func testEightExifOrientations() throws {
+        let expected: [[UInt8]] = [
+            [1,2,3,4,5,6], [3,2,1,6,5,4], [6,5,4,3,2,1], [4,5,6,1,2,3],
+            [1,4,2,5,3,6], [4,1,5,2,6,3], [6,3,5,2,4,1], [3,6,2,5,1,4]
+        ]
+        for i in 1...8 {
+            let source = try fixture([1,2,3,4,5,6], width: 3, orientation: i, format: .tiff)
+            XCTAssertEqual(source.orientation, i)
+            let url = try export([source])
+            let pixels = try read(url)
+            XCTAssertEqual(stride(from: 0, to: pixels.count, by: 4).map { pixels[$0] },
+                           expected[i - 1], "EXIF \(i)")
+            XCTAssertEqual(try Source(url).size.width, i <= 4 ? 3 : 2)
+        }
+    }
+
+    func testGridWithOddGapsAndEmptyCell() throws {
+        let a = try fixture([1, 2, 3, 4], width: 2), b = try fixture([5, 6, 7], width: 1)
+        let c = try fixture([8, 9, 10], width: 3)
+        let url = try export([a, b, c], Options(arrangement: .grid, placement: .end, gap: 1, border: true, sizing: .original))
+        XCTAssertEqual(try Source(url).size, Pixels(width: 7, height: 7))
+        let pixels = try read(url)
+        let expected: [Int: UInt8] = [12:5, 16:1, 17:2, 19:6, 23:3, 24:4, 26:7, 36:8, 37:9, 38:10]
+        for i in 0..<49 {
+            XCTAssertEqual(pixels[4 * i], expected[i] ?? 0, "pixel \(i)")
+            XCTAssertEqual(pixels[4 * i + 3], expected[i] == nil ? 0 : 255)
+        }
+    }
+
+    func testStripsPreserveAllOpaqueSamples() throws {
+        let reds = Array(UInt8.min...UInt8.max)
+        let a = try fixture(reds, width: 16)
+        for direction in [Arrangement.across, .down] {
+            let url = try export([a, a], Options(arrangement: direction))
+            let pixels = try read(url)
+            let width = direction == .across ? 32 : 16
+            XCTAssertEqual(pixels.count, 2 * 256 * 4)
+            for n in 0..<512 {
+                let value = (n / width % 16) * 16 + (n % width % 16)
+                XCTAssertEqual(Array(pixels[4*n...4*n+3]), [UInt8(value), 0, 0, 255])
+            }
+        }
+    }
+
+    func testP3AndAlpha() throws {
+        let a = try fixture([255, 0], width: 1, alpha: 128)
+        XCTAssertEqual(try read(export([a])), [128,0,0,128, 0,0,0,128])
+        XCTAssertEqual(try read(export([a], Options(paper: .white))), [255,127,127,255, 127,127,127,255])
+        XCTAssertEqual(try read(export([a], Options(paper: .black))), [128,0,0,255, 0,0,0,255])
+        let b = try fixture([255], width: 1, p3: true)
+        XCTAssertTrue(b.isP3)
+        XCTAssertTrue(try Source(export([b])).isP3)
+    }
+
+    func testMultipleIDATChunks() throws {
+        var seed: UInt32 = 17
+        let random: [UInt8] = (0..<(512 * 512)).map { _ in
+            seed = 1664525 &* seed &+ 1013904223
+            return UInt8(seed >> 24)
+        }
+        let src = try fixture(random, width: 512)
+        let data = try read(export([src]))
+        XCTAssertEqual(stride(from: 0, to: data.count, by: 4).map { data[$0] }, random)
+    }
+
+    func testGuardrailsAndCleanup() throws {
+        let big = Pixels(width: 8064, height: 6048)
+        XCTAssertTrue(try CanvasPlan([big, big], Options()).fits)
+        XCTAssertFalse(try CanvasPlan(Array(repeating: big, count: 6), Options(sizing: .original)).fits)
+        XCTAssertThrowsError(try CanvasPlan([], Options()))
+        XCTAssertThrowsError(try CanvasPlan([Pixels(width: Int.max, height: 2)], Options()))
+        let input = try fixture([5], width: 1)
+        let destination = work.appendingPathComponent("existing.png")
+        try Data([42]).write(to: destination)
+        XCTAssertThrowsError(try Composer.export([input], options: Options(), to: destination))
+        XCTAssertEqual(try Data(contentsOf: destination), Data([42]))
+        try FileManager.default.removeItem(at: input.url)
+        XCTAssertThrowsError(try export([input]))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: work.path), ["existing.png"])
+    }
+}
+
+extension JoinTests {
+    func testMatchingPortraitAspectRatios() throws {
+        let small = Pixels(width: 1512, height: 2016)
+        let large = Pixels(width: 3024, height: 4032)
+        for layout in Arrangement.basic {
+            let plan = try CanvasPlan([small, large], Options(arrangement: layout))
+            XCTAssertEqual(plan.tiles.map(\.size), [large, large])
+            XCTAssertEqual(plan.size, layout == .down ? Pixels(width: 3024, height: 8064)
+                                                       : Pixels(width: 6048, height: 4032))
+            XCTAssertFalse(plan.limited)
+        }
+        let original = try CanvasPlan([small, large], Options(sizing: .original))
+        XCTAssertEqual(original.tiles.map(\.size), [small, large])
+        XCTAssertEqual(original.size, Pixels(width: 3024, height: 6048))
+        let many = try CanvasPlan(Array(repeating: Pixels(width: 6048, height: 8064), count: 9),
+                                  Options(arrangement: .grid, columns: 3))
+        XCTAssertTrue(many.fits && many.limited)
+        XCTAssertGreaterThan(many.size.width * many.size.height, 255_000_000)
+    }
+
+    func testActualAlignedPixelsAfterRotation() throws {
+        let a = try fixture([255,255,255,255,255,255], width: 3, orientation: 6, format: .tiff)
+        let b = try fixture(Array(repeating: 75, count: 24), width: 4)
+        for mode in Arrangement.basic {
+            let out = try export([a,b], Options(arrangement: mode))
+            let size = try Source(out).size
+            let data = try read(out)
+            XCTAssertEqual(size, mode == .down ? Pixels(width: 4, height: 12) : Pixels(width: 8, height: 6))
+            for i in 0..<(size.width * size.height) {
+                let first = mode == .down ? i / 4 < 6 : i % 8 < 4
+                XCTAssertEqual(data[4*i], first ? 255 : 75)
+                XCTAssertEqual(data[4*i+3], 255)
+            }
+        }
+    }
+
+    func testTemplatesAtEveryPhotoCount() throws {
+        let shapes = [Pixels(width: 3024, height: 4032), Pixels(width: 4032, height: 3024),
+                      Pixels(width: 1200, height: 1200), Pixels(width: 1179, height: 2556)]
+        for n in 1...CanvasPlan.limit {
+            let sizes = (0..<n).map { shapes[$0 % shapes.count] }
+            for arrangement in Arrangement.allCases {
+                let plan = try CanvasPlan(sizes, Options(arrangement: arrangement, gap: 12, border: true))
+                XCTAssertTrue(plan.fits)
+                XCTAssertEqual(plan.tiles.map(\.index), Array(0..<n))
+                for mark in plan.marks {
+                    XCTAssertGreaterThanOrEqual(min(mark.x, mark.y), 0)
+                    XCTAssertLessThanOrEqual(mark.x + mark.width, plan.size.width)
+                    XCTAssertLessThanOrEqual(mark.y + mark.height, plan.size.height)
+                }
+                for tile in plan.tiles {
+                    XCTAssertGreaterThanOrEqual(min(tile.x, tile.y), 0)
+                    XCTAssertLessThanOrEqual(tile.x + tile.size.width, plan.size.width)
+                    XCTAssertLessThanOrEqual(tile.y + tile.size.height, plan.size.height)
+                    for other in plan.tiles where other.index < tile.index {
+                        let separated = tile.x >= other.x + other.size.width || other.x >= tile.x + tile.size.width
+                            || tile.y >= other.y + other.size.height || other.y >= tile.y + tile.size.height
+                        XCTAssertTrue(separated, "\(arrangement) with \(n) images")
+                    }
+                }
+            }
+        }
+    }
+
+    func testCreativePNGMatchesPreviewGeometry() throws {
+        let colors: [UInt8] = [19, 57, 143, 210]
+        let images = try colors.map { try fixture(Array(repeating: $0, count: 1200), width: 40) }
+        for mode in Arrangement.allCases where mode.creative {
+            let options = Options(arrangement: mode)
+            let plan = try CanvasPlan(images.map(\.size), options)
+            let url = try export(images, options)
+            XCTAssertEqual(try Source(url).size, plan.size)
+            let data = try read(url)
+            for tile in plan.tiles {
+                let center = (tile.y + tile.size.height / 2) * plan.size.width + tile.x + tile.size.width / 2
+                XCTAssertEqual(data[4*center], colors[tile.index], mode.rawValue)
+            }
+        }
+    }
+}

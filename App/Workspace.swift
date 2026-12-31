@@ -1,0 +1,207 @@
+import CoreTransferable
+import PhotosUI
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// The app owns only copies in its tmp directory. Never retain a security-scoped URL.
+private enum Scratch {
+    static let root = FileManager.default.temporaryDirectory.appendingPathComponent("PixelJoin", isDirectory: true)
+    static func prepare() throws {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true,
+                                                attributes: [.protectionKey: FileProtectionType.complete])
+    }
+
+    static func copy(_ file: URL) throws -> URL {
+        try prepare()
+        let destination = root.appendingPathComponent(UUID().uuidString)
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey]
+        let properties = try file.resourceValues(forKeys: keys)
+        guard properties.isRegularFile == true, properties.isSymbolicLink != true else { throw JoinError.unreadable }
+        try FileManager.default.copyItem(at: file, to: destination)
+        do {
+            try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete],
+                                                  ofItemAtPath: destination.path)
+        } catch {
+            try? FileManager.default.removeItem(at: destination)
+            throw error
+        }
+        return destination
+    }
+}
+
+private struct PickedFile: Transferable {
+    let url: URL
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .image) { file in
+            PickedFile(url: try Scratch.copy(file.file))
+        }
+    }
+}
+
+struct Photo: Identifiable {
+    let id = UUID()
+    let source: Source
+    let thumbnail: UIImage
+
+    init(copy url: URL) throws {
+        do {
+            source = try Source(url)
+            thumbnail = UIImage(cgImage: try source.thumbnail(longEdge: 768))
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            throw error
+        }
+    }
+}
+
+struct ResultFile: Identifiable {
+    let id = UUID()
+    let url: URL
+    let size: Pixels
+    let bytes: Int64
+}
+
+@MainActor
+final class Workspace: ObservableObject {
+    @Published var photos: [Photo] = []
+    @Published var options = Options()
+    @Published var busy: String?
+    @Published var progress = 0.0
+    @Published var message: String?
+    @Published var result: ResultFile?
+    private var job: Task<Void, Never>?
+    private var lastOutput: URL?
+
+    init() {
+        // One window on iPhone. Clear interrupted imports/exports from the previous session.
+        if FileManager.default.fileExists(atPath: Scratch.root.path) {
+            try? FileManager.default.removeItem(at: Scratch.root)
+        }
+    }
+
+    var plan: CanvasPlan? { try? CanvasPlan(photos.map(\.source.size), options) }
+    var room: Int { CanvasPlan.limit - photos.count }
+    var profile: String { photos.contains { $0.source.isP3 } ? "Display P3" : "sRGB" }
+
+    func remove(at offsets: IndexSet) {
+        for i in offsets { try? FileManager.default.removeItem(at: photos[i].source.url) }
+        photos.remove(atOffsets: offsets)
+        if photos.isEmpty { options = Options() }
+    }
+
+    func cancel() { job?.cancel() }
+
+    private func finish() {
+        busy = nil
+        job = nil
+        progress = 0
+    }
+
+    private func load(count: Int, fetch: @escaping (Int) async throws -> URL) {
+        guard busy == nil, count > 0 else { return }
+        guard count <= room else {
+            message = "最多拼接 \(CanvasPlan.limit) 张，还能添加 \(room) 张。"
+            return
+        }
+        busy = "正在读取图片"
+        job = Task {
+            defer { finish() }
+            var failures = 0
+            var firstFailure = ""
+            for i in 0..<count {
+                if Task.isCancelled { break }
+                busy = "正在读取第 \(i + 1) / \(count) 张"
+                do {
+                    let copy = try await fetch(i)
+                    if Task.isCancelled {
+                        try? FileManager.default.removeItem(at: copy)
+                        break
+                    }
+                    let photo = try await Task.detached(priority: .userInitiated) { try Photo(copy: copy) }.value
+                    photos.append(photo)
+                } catch {
+                    failures += 1
+                    if failures == 1 {
+                        firstFailure = (error as? JoinError)?.localizedDescription ?? JoinError.unreadable.localizedDescription
+                    }
+                }
+                progress = Double(i + 1) / Double(count)
+            }
+            if failures > 0 && !Task.isCancelled { message = "\(failures) 张未能导入。\n\(firstFailure)" }
+        }
+    }
+
+    func importPhotos(_ items: [PhotosPickerItem]) {
+        load(count: items.count) { i in
+            guard let file = try await items[i].loadTransferable(type: PickedFile.self) else {
+                throw JoinError.unreadable
+            }
+            return file.url
+        }
+    }
+
+    func importFiles(_ files: [URL]) {
+        load(count: files.count) { i in
+            let file = files[i]
+            return try await Task.detached(priority: .userInitiated) {
+                let scoped = file.startAccessingSecurityScopedResource()
+                defer { if scoped { file.stopAccessingSecurityScopedResource() } }
+                return try Scratch.copy(file)
+            }.value
+        }
+    }
+
+    func sample() {
+        guard photos.isEmpty, busy == nil else { return }
+        options = Options(arrangement: .grid, gap: 16)
+        load(count: 4) { i in
+            try await Task.detached(priority: .userInitiated) {
+                try Scratch.prepare()
+                let url = Scratch.root.appendingPathComponent(UUID().uuidString)
+                guard let data = UIImage(named: "Lake\(i)")?.pngData() else { throw JoinError.unreadable }
+                try data.write(to: url, options: .completeFileProtection)
+                return url
+            }.value
+        }
+    }
+
+    func discardResult() {
+        if let lastOutput { try? FileManager.default.removeItem(at: lastOutput) }
+        lastOutput = nil
+    }
+
+    func export() {
+        guard let plan, busy == nil else { return }
+        guard plan.fits else { message = JoinError.oversizedOutput.localizedDescription; return }
+        let inputs = photos.map(\.source)
+        let settings = options
+        let url = Scratch.root.appendingPathComponent("PixelJoin-\(UUID().uuidString.prefix(8)).png")
+        busy = "正在生成 PNG"
+        job = Task {
+            defer { finish() }
+            let worker = Task.detached(priority: .userInitiated) { [self] in
+                try Composer.export(inputs, options: settings, to: url) { value in
+                    Task { @MainActor in
+                        if self.busy != nil { self.progress = value }
+                    }
+                }
+                return try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+            }
+            do {
+                let bytes = try await withTaskCancellationHandler {
+                    try await worker.value
+                } onCancel: {
+                    worker.cancel()
+                }
+                try Task.checkCancellation()
+                lastOutput = url
+                result = ResultFile(url: url, size: plan.size, bytes: Int64(bytes))
+            } catch {
+                try? FileManager.default.removeItem(at: url)
+                if !Task.isCancelled {
+                    message = (error as? JoinError)?.localizedDescription ?? JoinError.write.localizedDescription
+                }
+            }
+        }
+    }
+}

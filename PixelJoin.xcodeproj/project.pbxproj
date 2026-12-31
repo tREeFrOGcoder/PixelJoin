@@ -1,0 +1,188 @@
+// !$*UTF8*$!
+{
+    archiveVersion = 1;
+    classes = {};
+    objectVersion = 77;
+    objects = {
+
+        BB0000000000000000000032 = {isa = PBXFileSystemSynchronizedRootGroup; path = UITests; sourceTree = "<group>"; };
+        BB0000000000000000000033 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = PixelJoinUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+        BB0000000000000000000035 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+        BB0000000000000000000036 = {isa = XCConfigurationList; buildConfigurations = (BB0000000000000000000037, BB0000000000000000000038, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+        BB0000000000000000000039 = {isa = PBXContainerItemProxy; containerPortal = BB0000000000000000000006; proxyType = 1; remoteGlobalIDString = BB0000000000000000000005; remoteInfo = PixelJoin; };
+        BB000000000000000000003A = {isa = PBXTargetDependency; target = BB0000000000000000000005; targetProxy = BB0000000000000000000039; };
+        BB0000000000000000000037 = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                CODE_SIGN_STYLE = Automatic;
+                GENERATE_INFOPLIST_FILE = YES;
+                PRODUCT_BUNDLE_IDENTIFIER = io.github.treefrogcoder.PixelJoinUITests;
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SDKROOT = iphonesimulator;
+                SUPPORTED_PLATFORMS = iphonesimulator;
+                TARGETED_DEVICE_FAMILY = 1;
+                TEST_TARGET_NAME = PixelJoin;
+            };
+            name = Debug;
+        };
+        BB0000000000000000000038 = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                CODE_SIGN_STYLE = Automatic;
+                GENERATE_INFOPLIST_FILE = YES;
+                PRODUCT_BUNDLE_IDENTIFIER = io.github.treefrogcoder.PixelJoinUITests;
+                PRODUCT_NAME = "$(TARGET_NAME)";
+                SDKROOT = iphonesimulator;
+                SUPPORTED_PLATFORMS = iphonesimulator;
+                TARGETED_DEVICE_FAMILY = 1;
+                TEST_TARGET_NAME = PixelJoin;
+            };
+            name = Release;
+        };
+        BB0000000000000000000034 = {
+            isa = PBXNativeTarget;
+            buildConfigurationList = BB0000000000000000000036;
+            buildPhases = (BB0000000000000000000035, );
+            buildRules = ();
+            dependencies = (BB000000000000000000003A, );
+            fileSystemSynchronizedGroups = (BB0000000000000000000032, );
+            name = PixelJoinUITests;
+            packageProductDependencies = ();
+            productName = PixelJoinUITests;
+            productReference = BB0000000000000000000033;
+            productType = "com.apple.product-type.bundle.ui-testing";
+        };
+        BB0000000000000000000000 = {isa = PBXFileSystemSynchronizedRootGroup; path = App; sourceTree = "<group>"; };
+        BB0000000000000000000001 = {isa = PBXGroup; children = (BB0000000000000000000000, BB0000000000000000000032, BB0000000000000000000003, ); sourceTree = "<group>"; };
+        BB0000000000000000000002 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+        BB0000000000000000000003 = {isa = PBXGroup; children = (BB0000000000000000000004, BB0000000000000000000033, ); name = Products; sourceTree = "<group>"; };
+        BB0000000000000000000004 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PixelJoin.app; sourceTree = BUILT_PRODUCTS_DIR; };
+        BB0000000000000000000009 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+        BB000000000000000000000A = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+        BB0000000000000000000005 = {
+            isa = PBXNativeTarget;
+            buildConfigurationList = BB0000000000000000000007;
+            buildPhases = (BB0000000000000000000002, BB0000000000000000000009, BB000000000000000000000A, );
+            buildRules = ();
+            dependencies = ();
+            fileSystemSynchronizedGroups = (BB0000000000000000000000, );
+            name = PixelJoin;
+            packageProductDependencies = ();
+            productName = PixelJoin;
+            productReference = BB0000000000000000000004;
+            productType = "com.apple.product-type.application";
+        };
+        BB0000000000000000000006 = {
+            isa = PBXProject;
+            attributes = { BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 1600; };
+            buildConfigurationList = BB0000000000000000000008;
+            developmentRegion = "zh-Hans";
+            hasScannedForEncodings = 0;
+            knownRegions = ("zh-Hans", en, Base, );
+            mainGroup = BB0000000000000000000001;
+            minimizedProjectReferenceProxies = 1;
+            preferredProjectObjectVersion = 77;
+            productRefGroup = BB0000000000000000000003;
+            projectDirPath = "";
+            projectRoot = "";
+            targets = (BB0000000000000000000005, BB0000000000000000000034, );
+        };
+		BB0000000000000000000014 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+			};
+			name = Debug;
+		};
+		BB0000000000000000000015 = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+			};
+			name = Release;
+		};
+		BB0000000000000000000008 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (BB0000000000000000000014, BB0000000000000000000015, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		BB000000000000000000001E = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "原像拼图";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.photography";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "仅在你选择保存时，将拼好的 PNG 添加到相册。不会读取或修改其他照片。";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				MARKETING_VERSION = 1.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.treefrogcoder.PixelJoin;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+			};
+			name = Debug;
+		};
+		BB000000000000000000001F = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "原像拼图";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.photography";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "仅在你选择保存时，将拼好的 PNG 添加到相册。不会读取或修改其他照片。";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				MARKETING_VERSION = 1.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.treefrogcoder.PixelJoin;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+			};
+			name = Release;
+		};
+		BB0000000000000000000007 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (BB000000000000000000001E, BB000000000000000000001F, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+    };
+    rootObject = BB0000000000000000000006;
+}
